@@ -2,6 +2,8 @@ import {WIDTH,LENGTH,RADIUS,road,solidAt,clamp} from './court.js';
 
 export const BOLT_TIME=1.12;
 export const SNIPER_EYE=1.02;
+const botDelay=[2.15,1.55,1.19];
+export const boltDelay=(bot,level=1)=>BOLT_TIME*(bot?botDelay[level]:1);
 
 // Trace the same eye ray used to place the reticle. Fixed-distance samples
 // are finer than the thinnest slab and independent of render and network rate.
@@ -44,7 +46,7 @@ export function snipe(match,p) {
   const level=match.options?.difficulty??1;
   const spread=p.bot?[.13,.072,.036][level]:0;
   const {x,y,z,target}=trace(match,p,p.yaw+(Math.random()-.5)*2*spread,p.pitch+(Math.random()-.5)*spread);
-  p.reload=BOLT_TIME*(p.bot?[2.15,1.55,1.19][level]:1);
+  p.reload=boltDelay(p.bot,level);
   p.fired++;
   p.ink=0;
   match.emit('snipe',x,y,z,p.team,p.id);

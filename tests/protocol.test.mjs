@@ -116,7 +116,7 @@ test('bad snapshots leave player state, scores, paint and acknowledgement untouc
   const paint=c.paint.pack();
   for(const corrupt of [f=>f.p[0][9]=102,f=>f.p[1][10]=-2,f=>f.p[1][7]=19,
     f=>f.p[0][15]=-1,f=>f.p[0][16]=50000,f=>f.p[0][17]=.5,
-    f=>f.p[1][19]=3,f=>f.p[1][23]=3,f=>f.b[0][9]=80,
+    f=>f.p[1][19]=3,f=>f.p[1][23]=3,f=>f.p[1][24]=1.3,f=>f.b[0][9]=80,
     f=>f.b[0][1]=5,f=>f.g[1]=-1,f=>f.time=Infinity,f=>f.fx=Array(81).fill([]),
     f=>f.ack='1',f=>f.seq=Number.MAX_SAFE_INTEGER]){
     const f=structuredClone(frame);corrupt(f);client.accept(f,54);
@@ -125,6 +125,33 @@ test('bad snapshots leave player state, scores, paint and acknowledgement untouc
     assert.equal(c.players[0].hp,100);assert(!c.finished);
   }
   client.accept(frame,59);assert.equal(client.received,1);
+});
+
+test('sniper reloads reach guests on every difficulty, including the last shot of a round',()=>{
+  for(const mode of [2,10])for(const difficulty of [0,1,2]){
+    const host=new Match(true,6,mode),guest=new Match(true,6,mode);
+    host.options={difficulty};guest.options={difficulty};
+    const bot=host.players[1];
+    let frame;
+    const server=new Link({host:true,send:p=>frame=p},host,0);
+    const client=new Link({host:false,send:p=>server.accept(p,300)},guest,6);
+    host.time=ROUND_TIME-1;
+    host.fire(bot,false);
+    assert(bot.reload>1.2);
+    server.send(100,null,host.events);
+    const invalid=structuredClone(frame);
+    invalid.p[1][24]=bot.reload+.01;
+    client.accept(invalid,105);
+    assert.equal(client.received,0);
+    client.accept(frame,110);
+    assert.equal(client.received,1);
+    assert.equal(guest.players[1].reload,Math.round(bot.reload*1000)/1000);
+    host.time=ROUND_TIME;
+    server.send(205,null,[]);
+    client.accept(frame,210);
+    assert.equal(guest.finished,true);
+    assert.equal(server.finalAck,true);
+  }
 });
 
 test('a room identifier is temporary, and old or duplicate cards do not join a new roster',()=>{
