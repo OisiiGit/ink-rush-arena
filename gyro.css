@@ -1,0 +1,153 @@
+/* The toggle is always legible, including with touch or gamepad navigation. */
+#gyro-box {
+  position:absolute; z-index:5; left:max(env(safe-area-inset-left),3.4vw); top:max(env(safe-area-inset-top),3.6vh);
+  display:flex; color:white; background:var(--tint); border:1px solid var(--ui-edge); box-shadow:var(--frost); border-radius:9px;
+  backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+}
+#gyro-box button { height:46px; font-size:15px; color:white; display:flex; align-items:center; justify-content:center; }
+#gyro-box #gyro { font-weight:950; white-space:nowrap; gap:8px; padding:0 13px; }
+#gyro-box #gyro .icon { color:#a4fdf1; width:23px; height:23px; }
+#gyro-state { font:1000 13px/1 Nunito,sans-serif; padding:5px 7px; background:#526b79; color:#f2fcff; border-radius:6px; }
+#gyro-box #gyro[aria-pressed=true] { background-color:#04beab26; border-radius:8px 0 0 8px; }
+#gyro-box:has(#gyro[aria-pressed=true]) { border-color:#55f5d3; }
+#gyro[aria-pressed=true] #gyro-state { color:#042b2e; background:#55f5d3; }
+#gyro-box #gyro-more { padding:0 13px; border-left:1px solid #9cbecc66; border-radius:0 8px 8px 0; }
+#gyro-more .icon { width:19px; height:19px; }
+#gyro-tip {
+  position:absolute; left:0; top:calc(100% + 6px); width:max-content; max-width:min(360px,90vw); font-size:13px;
+  padding:9px 13px; line-height:1.5; border-radius:7px; color:#fff1ba; background:#072331eb; font-weight:750;
+}
+/* Keep reset below the 180 × 252 minimap, including portrait tablets. */
+#gyro-center {
+  position:absolute; left:var(--edge); top:calc(var(--top) + var(--map-width) * 1.4 + 12px);
+  display:flex; align-items:center; gap:4px; background:#092536dd; color:white; border:1px solid #eefeff5c;
+  font-weight:900; font-size:12px; min-height:44px; padding:7px; border-radius:8px; z-index:2;
+}
+#gyro-center .icon { width:20px; height:20px; }
+#game:not(.touch) #gyro-center { display:none; }
+#gyro-box button:hover { background-color:#a4c6da26; }
+dialog[data-view=gyro] { width:min(744px,95vw); }
+#panel #gyro-status { font-size:14px; background:#cdf1e9; color:#015848; font-weight:850; padding:9px 12px; border-radius:6px; }
+#panel #gyro-status.warning { background:#ffe3df; color:#a3203d; }
+.gyro-layout { display:grid; grid-template-columns:1fr 1fr; gap:25px; }
+.gyro-layout section { min-width:0; }
+#panel .gyro-layout h3 { margin:0 0 9px; }
+.gyro-layout button,.gyro-layout input { white-space:nowrap; min-width:0; }
+.gyro-choice { display:flex; gap:5px; }
+.gyro-choice button,.gyro-layout .pill {
+  display:flex; align-items:center; justify-content:center; flex:1; gap:4px;
+  padding:9px 4px; font-size:14px; font-weight:950; min-height:40px;
+  background:#fff; color:#15384e; border-radius:6px; border:1px solid #9db5c0;
+}
+.gyro-choice button:disabled,.gyro-layout button:disabled { opacity:.48; }
+.gyro-choice button[aria-pressed=true] { color:#052a34; background:#6de8d2; border-color:#248876; }
+.gyro-choice .icon { width:17px; height:17px; }
+.gyro-choice #gyro-off { flex:0 0 18%; }
+#panel .gyro-layout .privacy { margin:8px 0 0; line-height:1.55; }
+#panel .gyro-layout .pill { width:100%; margin-top:10px; }
+#panel #gyro-transmit { color:white; background:#092b3c; }
+#gyro-incoming { margin:19px 0 0; }
+#panel .gyro-pair { gap:6px; display:grid; grid-template-columns:1fr auto; }
+#panel .gyro-pair input { font-size:14px; width:100%; padding:6px 8px; }
+#panel .gyro-pair .pill { padding:5px 12px; margin:0; }
+#panel .gyro-layout .sensitivity { margin:9px 0; padding:5px 0; }
+.gyro-preview {
+  height:77px; background:radial-gradient(circle,#226078,#0a2234);
+  display:grid; place-items:center; border-radius:9px; position:relative;
+}
+.gyro-preview::before,.gyro-preview::after { content:""; position:absolute; background:#99c9d145; }
+.gyro-preview::before { height:1px; width:80%; }
+.gyro-preview::after { height:85%; width:1px; }
+#gyro-preview { color:#7bffe0; z-index:1; display:grid; place-items:center; }
+#gyro-preview .icon { width:27px; height:27px; }
+#panel #gyro-done,#panel #end-link { margin:20px 0 0; }
+dialog[data-view=transmit] { width:min(655px,94vw); }
+.transmission { margin-top:18px; display:flex; gap:20px; align-items:center; }
+#motion-qr { flex:none; width:42%; height:auto; image-rendering:pixelated; }
+#panel #link-state { font-weight:950; color:#087969; font-size:17px; margin:0 0 8px; }
+#panel #link-details { font-size:14px; margin:9px 0 0; }
+#link-code { font:1000 clamp(17px,2vw,23px) Nunito,sans-serif; color:#092332; letter-spacing:.03em; }
+@media (max-width:1120px) {
+  #gyro-box button { height:43px; font-size:14px; }
+  #gyro-box #gyro { padding:0 9px; gap:6px; }
+  #gyro-box #gyro-more { padding:0 11px; }
+}
+@media (max-width:930px),(max-height:540px){
+  #gyro-box { left:max(12px,env(safe-area-inset-left)); top:max(12px,env(safe-area-inset-top)); }
+  #gyro-box button { height:36px; font-size:13px; }
+  #gyro-box #gyro .icon { width:19px; height:19px; }
+  #gyro-state { font-size:11px; }
+  #gyro-center { padding:6px 7px; min-width:44px; justify-content:center; }
+  #gyro-center span { display:none; }
+}
+@media (min-width:720px) and (max-width:930px) and (orientation:landscape) {
+  #home .toolbar { top:max(12px,env(safe-area-inset-top)); }
+  #home .toolbar .pill { min-height:38px; height:38px; font-size:13px; padding-inline:9px; }
+  #home .toolbar .rank { font-size:0; padding-inline:0; }
+}
+@media(max-width:520px){
+  #home .toolbar { gap:4px; right:max(8px,env(safe-area-inset-right)); }
+  #home .toolbar .pill { width:clamp(31px,8.82vw,37px); height:36px; min-height:36px; }
+  #home .toolbar .icon { width:19px; height:19px; }
+  #gyro-box { left:max(8px,env(safe-area-inset-left)); }
+  #gyro-box button { height:34px; font-size:12px; }
+  #gyro-box #gyro { padding-inline:6px; gap:5px; }
+  #gyro-box #gyro .icon { display:none; }
+  #gyro-box #gyro-more { padding-inline:7px; }
+  #gyro-more .icon { width:16px; }
+  #gyro-state { padding:5px; font-size:10px; }
+  #gyro-tip { font-size:12px; }
+  .transmission { flex-direction:column; gap:11px; }
+  #motion-qr { width:70%; max-width:237px; }
+}
+@media(max-width:366px){
+  #home .toolbar { gap:3px; right:5px; }
+  #home .toolbar .pill { width:30px; }
+  #home .toolbar .icon { width:16px; }
+  #gyro-box { left:5px; }
+  #gyro-box #gyro { font-size:11px; padding-inline:4px; gap:3px; }
+  #gyro-box #gyro-more { padding-inline:6px; }
+}
+@media(max-width:600px) and (orientation:portrait){
+  [data-view=gyro] #panel { padding:17px; }
+  .gyro-layout { grid-template-columns:1fr; gap:12px; }
+  #panel #gyro-done { margin:12px 0 0; }
+  #gyro-incoming { margin-top:10px; }
+  #panel .gyro-layout .privacy { font-size:11px; }
+  #panel .gyro-layout h3 { font-size:13px; margin-bottom:5px; }
+  #panel #gyro-status { margin:9px 0; padding:5px 8px; font-size:13px; }
+}
+@media(max-height:540px) and (orientation:landscape){
+  [data-view=gyro] #panel,[data-view=transmit] #panel { padding:10px 16px; }
+  [data-view=gyro] #modal-title,[data-view=transmit] #modal-title { font-size:19px; }
+  .gyro-layout { gap:14px; }
+  #panel #gyro-status { padding:4px 10px; margin:5px 0; font-size:11px; }
+  #panel .gyro-layout h3 { font-size:12px; margin:0 0 4px; }
+  .gyro-preview { height:52px; overflow:hidden; }
+  #panel .gyro-choice button,#panel .gyro-layout .pill { padding:5px 3px; min-height:31px; font-size:11px; margin-top:0; }
+  #panel .gyro-layout .pill { margin-top:6px; }
+  #panel .gyro-layout .privacy { font-size:10px; margin-top:4px; line-height:1.41; }
+  #panel .gyro-pair input { font-size:11px; }
+  #panel .gyro-pair .pill { margin-top:0; min-width:40px; }
+  #panel .gyro-layout .sensitivity,#panel #gyro-incoming { margin:6px 0; padding:0; }
+  #panel #gyro-done,#panel #end-link { margin:6px 0 0; min-height:33px; font-size:14px; padding:6px; }
+  .transmission { margin:7px 0 0; }
+  #motion-qr { width:min(35vw,60dvh); }
+}
+#game.touch .meters { top:calc(var(--top) + 99px); }
+#game.touch #toast { top:max(24%,calc(var(--top) + 155px)); }
+@media(max-width:730px),(max-height:515px) {
+  #game.touch .meters { top:calc(var(--top) + 70px); }
+  #game.touch #toast { top:max(29%,calc(var(--top) + 114px)); }
+}
+@media(max-height:540px) and (orientation:landscape) {
+  #home .start-panel { top:49.7%; width:min(46vw,68dvh); }
+  #gyro-box { top:max(7px,env(safe-area-inset-top)); }
+  #gyro-box button { height:32px; }
+}
+@media(max-height:365px) and (orientation:landscape){
+  #home .start-panel { top:50%; width:min(42vw,64dvh); }
+  #home .start-options { width:100%; }
+  #home .stage-label { bottom:2.4%; }
+  .rule-meter { top:calc(100% + 3px); }
+}
