@@ -116,3 +116,30 @@ test('shuffle seats share a mode and stay separate from fixed-rule searches',asy
   assert.equal(next.seat,0);
   for(const p of [...extra,b,d,a,c,next])await request({key:p.token,action:'leave'});
 });
+
+test('the LAN stream authenticates in a header, rejects other origins and keeps guest roles separate',async()=>{
+  const [page,missing,blocked]=await Promise.all([
+    fetch(url,{method:'HEAD'}),
+    fetch(url+'room?key=unused'),
+    fetch(url+'room',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://other.example'},body:'{}'})
+  ]);
+  assert.equal(page.headers.get('referrer-policy'),'no-referrer');
+  assert.equal(page.headers.get('x-frame-options'),'DENY');
+  assert.equal(blocked.status,403);
+  assert.equal(missing.status,204);
+  const host=await request({action:'open',teamSize:2});
+  const stop=new AbortController();
+  try{
+    const stream=await fetch(url+'room',{headers:{Authorization:'Bearer '+host.token},signal:stop.signal});
+    assert.equal(stream.status,200);
+    assert.equal(stream.headers.get('cache-control'),'no-store');
+    const guest=await request({action:'join',code:host.code});
+    assert.equal((await request({key:guest.token,packet:{type:'start'}})).status,403);
+    assert.equal((await request({key:guest.token,packet:{type:'frame'}})).status,403);
+    assert.equal((await request({key:guest.token,to:2,packet:{type:'gear',gun:0}})).status,403);
+    assert.equal((await request({key:guest.token,packet:{type:'gear',gun:0}})).status,200);
+  }finally{
+    stop.abort();
+    await request({key:host.token,action:'leave'});
+  }
+});

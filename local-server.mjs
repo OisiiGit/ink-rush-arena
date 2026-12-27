@@ -1,5 +1,6 @@
 // Optional LAN server. GitHub Pages uses the browser's WebRTC transport instead.
-import { teamSize, seats, MAX_PLAYERS } from './public/src/squads.js';
+import { teamSize, seats, MAX_PLAYERS, validSeat } from './public/src/squads.js';
+import { Traffic } from './public/src/wire.js';
 import { modeId } from './public/src/rules.js';
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
@@ -27,7 +28,10 @@ function reply(res, status, data) {
 function notify(client, packet) {
   if (!client) return;
   if (client.stream && !client.stream.destroyed) {
-    if (client.stream.writableLength < 150000 || packet.packet?.type !== 'frame') client.stream.write('data: ' + JSON.stringify(packet) + '\n\n');
+    if(client.stream.writableLength>480000){client.stream.end();return;}
+    if(client.stream.writableLength<150000||!['frame','input'].includes(packet.packet?.type)){
+      client.stream.write('data: '+JSON.stringify(packet)+'\n\n');
+    }
   } else if (client.pending.length < 15) client.pending.push(packet);
 }
 function leave(client) {
@@ -49,9 +53,12 @@ function leave(client) {
     clients.delete(member.token);
   }
 }
-async function relay(req, res, url) {
+async function relay(req, res) {
+  if(req.headers['sec-fetch-site']==='cross-site'||
+     (req.headers.origin&&req.headers.origin!=='http://'+req.headers.host&&req.headers.origin!=='https://'+req.headers.host))return reply(res,403,{});
   if (req.method === 'GET') {
-    const member = clients.get(url.searchParams.get('key'));
+    const key=/^Bearer ([a-f0-9]{48})$/.exec(req.headers.authorization||'');
+    const member=key&&clients.get(key[1]);
     if (!member) { res.writeHead(204); res.end(); return; }
     member.stream?.end();
     member.stream = res;
@@ -65,7 +72,7 @@ async function relay(req, res, url) {
     return;
   }
   if (req.method !== 'POST') return reply(res, 405, {});
-  if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return reply(res, 403, {});
+  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return reply(res,415,{});
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -96,7 +103,7 @@ async function relay(req, res, url) {
     if (room.length >= room.size*2) return reply(res, 409, {error:'このルームは満員です。'});
     const seat=seats(room.size*2).find(n=>room.every(member=>member.seat!==n));
     const token = randomBytes(24).toString('hex');
-    const member = { code, seat, token, seen:Date.now(), pending:[], stream:null };
+    const member = { code, seat, token, seen:Date.now(), pending:[], stream:null, budgets:new Map() };
     clients.set(token, member);
     room.push(member);
     if (seat!==0) notify(room[0], {action:'joined',from:seat});
@@ -112,6 +119,14 @@ async function relay(req, res, url) {
   else if (data.packet?.type) {
     const room=rooms.get(member.code);
     const packet=data.packet;
+    if(!room||typeof packet.type!=='string'||packet.type.length>10||
+       data.to!==undefined&&!validSeat(data.to,room.size*2))return reply(res,400,{});
+    const target=member.seat===0?data.to:0;
+    if(member.seat!==0&&data.to!==undefined&&data.to!==0)return reply(res,403,{});
+    const guest=['input','gear','ack','ping','bye','voice'];
+    if(member.seat!==0&&!guest.includes(packet.type))return reply(res,403,{});
+    if(!member.budgets.has(target))member.budgets.set(target,new Traffic());
+    if(packet.type!=='bye'&&!member.budgets.get(target).allow(packet.type,performance.now()))return reply(res,200,{});
     if(member.seat===0) {
       if(packet.type==='start')room.locked=true;
       if(packet.type==='again')room.locked=false;
@@ -131,14 +146,19 @@ setInterval(() => {
 }, 5000).unref();
 
 const server = createServer(async (req, res) => {
+  res.setHeader('Referrer-Policy','no-referrer');
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('X-Frame-Options','DENY');
+  res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+  res.setHeader('Permissions-Policy','camera=(), geolocation=(), microphone=(self)');
   try {
     const url = new URL(req.url, 'http://localhost');
-    if (url.pathname === '/room') return await relay(req, res, url);
+    if (url.pathname === '/room') return await relay(req,res);
     const path = decodeURIComponent(url.pathname);
     if (path === '/ping') return reply(res, 200, {app:'Soda Splash'});
     if (!['GET','HEAD'].includes(req.method)) return reply(res, 405, {});
     const filename = resolve(join(assets, path === '/' ? 'index.html' : path));
-    if (!filename.startsWith(resolve(assets) + sep) || !(await stat(filename)).isFile()) return reply(res, 404, {});
+    if (!filename.startsWith(resolve(assets) + sep) || !Object.hasOwn(formats,extname(filename)) || !(await stat(filename)).isFile()) return reply(res, 404, {});
     res.writeHead(200, {
       'Content-Type': formats[extname(filename)] || 'application/octet-stream',
       'X-Soda-LAN':'1', 'Cache-Control':'no-cache', 'X-Content-Type-Options':'nosniff'

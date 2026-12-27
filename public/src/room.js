@@ -1,9 +1,10 @@
 import { teamSize, seats, validSeat, SIZES, MAX_PLAYERS } from './squads.js';
 import { modeId } from './rules.js';
+import { Traffic,envelope,allowed } from './wire.js';
 export { playerFor } from './squads.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const prefix = 'soda-pier-v11-';
+const prefix = 'soda-pier-v12-';
 const HEARTBEAT = 2800;
 const codeOf = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n => alphabet[n % 32]).join('');
 let localCheck, peerScript;
@@ -53,18 +54,43 @@ async function lanConnect(room) {
   room.size=teamSize(info.teamSize);
   room.mode=modeId(info.mode);
   room.lanHost=info.lanHost||'';
-  const stream=new EventSource('/room?key='+info.token);
-  stream.onmessage=event=>{
-    try {
-      const {action,from,packet}=JSON.parse(event.data);
-      if(action==='joined') room.arrive(from);
-      else if(action==='left') room.drop(from);
-      else room.accept(packet,from);
-    } catch { room.fail('対戦データを受信できませんでした。'); }
-  };
-  stream.onerror=()=>{
-    if(stream.readyState===EventSource.CLOSED)room.fail('ルームは終了しました。');
-  };
+  // Keep the session capability out of request URLs, browser history and
+  // routine access logs. SSE framing is retained over a streaming fetch.
+  const stop=new AbortController();
+  async function listen(){
+    const response=await fetch('/room',{cache:'no-store',signal:stop.signal,
+      headers:{Accept:'text/event-stream',Authorization:'Bearer '+info.token}});
+    if(response.status!==200||!response.body)throw new Error('stream');
+    const reader=response.body.getReader(),decoder=new TextDecoder();
+    let data='';
+    while(!room.closed){
+      const {done,value}=await reader.read();
+      if(done)break;
+      data+=decoder.decode(value,{stream:true});
+      let end;
+      while((end=data.indexOf('\n\n'))!==-1){
+        const line=data.slice(0,end);
+        data=data.slice(end+2);
+        if(!line.startsWith('data: '))continue;
+        const {action,from,packet}=JSON.parse(line.slice(6));
+        if(action==='joined')room.arrive(from);
+        else if(action==='left')room.drop(from);
+        else room.accept(packet,from);
+        if(room.closed)return;
+      }
+      if(data.length>51000)throw new Error('oversize');
+    }
+    if(!room.closed)throw new Error('closed');
+  }
+  let retries=0;
+  async function receive(){
+    try{await listen();}
+    catch{
+      if(room.closed)return;
+      if(++retries>3)room.fail('ルームへの接続が切れました。');
+      else setTimeout(()=>{if(!room.closed)void receive();},700*retries);
+    }
+  }
   let sending=false;
   const queue=[];
   async function flush() {
@@ -84,14 +110,16 @@ async function lanConnect(room) {
         if(old.fx?.length)packet.fx=old.fx.concat(packet.fx||[]).slice(-64);
       }
     }
+    if(queue.length>280){room.fail('送信が追いつかないため接続を終了しました。');return;}
     queue.push({packet,to});
     void flush();
   };
   room.shutdown=()=>{
-    stream.close();
+    stop.abort();
     const body=new Blob([JSON.stringify({action:'leave',key:info.token})],{type:'application/json'});
     if (!navigator.sendBeacon('/room',body))void fetch('/room',{method:'POST',body,keepalive:true}).catch(()=>{});
   };
+  void receive();
 }
 
 function errorText(e) {
@@ -139,6 +167,7 @@ async function webConnect(room,signal) {
       link.on('error',()=>{});
     }
     function attach(link) {
+      if(room.closed||link.serialization&&link.serialization!=='json'){link.close();return;}
       const seat=room.host?available.find(i=>!links.has(i)):0;
       if(seat===undefined||room.locked){rejectGuest(link,room.locked?'playing':'full');return;}
       links.set(seat,link);
@@ -216,7 +245,7 @@ async function webConnect(room,signal) {
 export async function openRoom(code='',size=2,pool=-1,signal,mode=0,random=false) {
   const host=!code;
   if(!host&&!/^[A-HJ-NP-Z2-9]{6}$/.test(code))throw new Error('英数字6文字のルームコードを入力してください。');
-  const pending=[],seen=new Map();
+  const pending=[],seen=new Map(),limits=new Map();
   let listener,interval;
   function publish(packet,from){
     if(listener)listener(packet,from);
@@ -242,37 +271,33 @@ export async function openRoom(code='',size=2,pool=-1,signal,mode=0,random=false
       if(this.closed)return;
       if(!this.host){this.fail('ホストがルームを退出しました。');return;}
       if(!seen.delete(seat))return;
+      limits.delete(seat);
       this.members=this.members.filter(i=>i!==seat);
       this.disconnect?.(seat);
       publish({type:'left'},seat);
     },
     accept(packet,from) {
-      if(this.closed||typeof packet?.type!=='string'||!seen.has(from))return;
+      if(this.closed||!seen.has(from))return;
+      if(!limits.has(from))limits.set(from,new Traffic());
+      if(!allowed(this,packet,from,limits.get(from),performance.now()))return;
       seen.set(from,Date.now());
+      if(packet.type==='ping')return;
       if(packet.type==='bye'){this.drop(from);return;}
       if(packet.type==='voice'){
-        if(this.locked)this.voice?.relay(packet,from);
+        this.voice?.relay(packet,from);
         return;
       }
-      if(this.host) {
-        if(!['input','ack','gear'].includes(packet.type))return;
-      }else{
-        if(!['roster','frame','final','again','start','drop'].includes(packet.type))return;
-        if(['roster','start','again'].includes(packet.type)){
-          const list=packet.members;
-          if(!Array.isArray(list)||list[0]!==0||packet.type==='start'&&list.length<2||!list.includes(this.seat)||list.length>this.capacity||
-              new Set(list).size!==list.length||!list.every(i=>validSeat(i,this.capacity)))return;
-          this.members=list.slice();
-          this.locked=packet.type==='start';
-        }
+      if(!this.host&&['roster','start','again'].includes(packet.type)){
+        this.members=packet.members.slice();
+        this.locked=packet.type==='start';
+        if(this.locked)this.round=packet.round;
       }
       publish(packet,from);
     },
     send(packet,to){
       if(this.closed||!this.joined&&packet.type!=='again')return;
-      if(this.host&&packet.type==='start')this.locked=true;
-      if(this.host&&packet.type==='again')this.locked=false;
-      this.write(packet,to);
+      if(!this.host&&['start','again','roster','frame','final','drop'].includes(packet.type))return;
+      this.write(envelope(this,packet),to);
       if(this.host&&packet.type==='start')this.releasePool?.();
     },
     fail(reason) {

@@ -3,7 +3,7 @@ import { SONGS,songFile } from './playlist.js';
 import { MODES } from './rules.js';
 
 const $=id=>document.getElementById(id);
-export const shot=id=>'./assets/court-'+id+'.webp?v=bay2';
+export const shot=id=>'./assets/court-'+id+'.webp?v=harbor1';
 export function gallery(settings){
   const recommended=homeStage(settings.mode);
   const order=[recommended,...ARENAS.map(a=>a.id).filter(id=>id!==recommended)];
