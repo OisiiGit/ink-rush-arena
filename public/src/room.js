@@ -3,7 +3,7 @@ import { modeId } from './rules.js';
 export { playerFor } from './squads.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const prefix = 'soda-pier-v10-';
+const prefix = 'soda-pier-v11-';
 const HEARTBEAT = 2800;
 const codeOf = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n => alphabet[n % 32]).join('');
 let localCheck, peerScript;

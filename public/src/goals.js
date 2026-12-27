@@ -62,10 +62,14 @@ export function initGoals(m){
       m.countRegion=(i)=>{if(region[i])m.painter.objective++;};
       break;
     }
-    case 'stars':
-      m.stars=[station(0,0,3),station(-9,0),station(9,0),station(-7.75,9),
-        station(7.75,-9),station(-7.75,-9),station(7.75,9)];
+    case 'stars':{
+      // On the garden's terraces and beside the S bends the usual
+      // corner stations would land inside stalls or railings.
+      const x=stage===11?9.53:7.75,z=stage===6?7.05:9;
+      m.stars=[station(0,0,3),station(-9,0),station(9,0),station(-x,z),
+        station(x,-z),station(-x,-z),station(x,z)];
       break;
+    }
   }
 }
 

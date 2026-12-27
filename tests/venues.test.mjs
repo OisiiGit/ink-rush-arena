@@ -6,8 +6,9 @@ import {rotation,SONGS,songFile,songId} from '../public/src/playlist.js';
 import {BattleMusic} from '../public/src/music.js';
 import {shot} from '../public/src/venue-menu.js';
 import {MODES} from '../public/src/rules.js';
+import {advanceGoals} from '../public/src/goals.js';
 import {Match} from '../public/src/match.js';
-import {setStage,CELL,SLAB,WIDTH,LENGTH,BODY_HEIGHT,covers,decks,springs,SPRING_RADIUS,inside,deckAt,deckHeight,road,elevation,RADIUS} from '../public/src/court.js';
+import {setStage,solidAt,CELL,SLAB,WIDTH,LENGTH,BODY_HEIGHT,covers,decks,springs,SPRING_RADIUS,inside,deckAt,deckHeight,road,elevation,RADIUS} from '../public/src/court.js';
 
 test('the 12 modes each have a distinct playable topology in addition to three classic maps',()=>{
   assert.equal(ARENAS.length,15);
@@ -121,6 +122,32 @@ for(const a of ARENAS.slice(3))test(a.name+' has two clear layers, safe spawns a
     for(const g of [...m.zones,...m.stars]){
       assert(!covers.some(c=>inside(c,g.x,g.z,RADIUS+.2)&&Math.abs(c.y-g.y)<.3));
       if(g.indices)assert(g.indices.length>180);
+    }
+  }finally{setStage(0);}
+});
+
+test('custom mode objectives stay clear of cover and all seven stars can be picked up on every court',()=>{
+  try{
+    for(const arena of ARENAS){
+      setStage(arena.id);
+      for(const mode of [3,5,6]){
+        const m=new Match(true,2,mode);
+        for(const g of [...m.zones,...m.stars]){
+          const description=arena.name+' at '+g.x+', '+g.z;
+          assert(!solidAt(g.x,g.y+.2,g.z),description);
+          assert(!covers.some(c=>inside(c,g.x,g.z,RADIUS+.25)&&
+            c.y<g.y+BODY_HEIGHT&&c.y+c.h>g.y+.08),description);
+          assert(!springs.some(p=>Math.hypot(p.x-g.x,p.z-g.z)<SPRING_RADIUS+RADIUS&&g.y<.6),description);
+          if(g.indices)assert(g.indices.length>180,description);
+          if(g.worth){
+            const p=m.players[0],before=p.objective;
+            Object.assign(p,{x:g.x,y:g.y,z:g.z});
+            advanceGoals(m,1/60);
+            assert.equal(p.objective,before+g.worth,description);
+          }
+        }
+        if(mode===6)assert.equal(m.players[0].objective,9,arena.name);
+      }
     }
   }finally{setStage(0);}
 });
