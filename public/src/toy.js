@@ -44,10 +44,21 @@ function packEnamel(root) {
   const keep = new Set(['Visor','EyeLight','Spark']);
   const material = new T.MeshStandardMaterial({vertexColors:true,roughness:.34});
   material.name = 'Glaze';
-  for (const joint of root.children) {
-    const shells = joint.children.filter(child => child.isMesh && !keep.has(child.material.name) &&
-      !(joint.name==='Coat'&&child.material.name==='Canvas'));
-    if (!shells.length) continue;
+  // Gather the folded scarf, woven hems and slider into one removable draw.
+  const scarf=material.clone();
+  scarf.name='Canvas';
+  for(const joint of root.children){
+    const shell=[],cloth=[];
+    for(const child of joint.children){
+      if(!child.isMesh||keep.has(child.material.name))continue;
+      const target=joint.name==='Coat'&&child.material.name.startsWith('Canvas')?cloth:shell;
+      target.push(child);
+    }
+    if(shell.length)pack(joint,shell,material);
+    if(cloth.length)pack(joint,cloth,scarf);
+  }
+
+  function pack(joint,shells,material){
     const g = T.mergeGeometries(shells.map(child => child.geometry));
     const shade = g.getAttribute('color');
     const profile = new Uint8Array(g.getAttribute('position').count*3);
@@ -66,7 +77,8 @@ function packEnamel(root) {
         const end = i+child.geometry.getAttribute('position').count;
         const mat=child.material;
         const type=mat.name==='ChargeCells'?196:mat.name==='Optic'?160:
-          mat.name==='Canvas'?255:(mat.roughness>.49||mat.metalness>.45?128:0);
+          mat.name==='GaugeFace'?107:mat.name.startsWith('Canvas')&&mat.roughness>.56?255:
+          mat.roughness>.49||mat.metalness>.45?128:0;
         for (;i<end;i++) {
           if(!team){
             profile[i*3]=Math.round(255*mat.roughness);
@@ -91,12 +103,12 @@ function packEnamel(root) {
 }
 
 export async function loadMochi() {
-  const url = new URL('../assets/mochi.glb?v=aster1', import.meta.url);
+  const url = new URL('../assets/mochi.glb?v=prism1', import.meta.url);
   const hatUrl=new URL('../assets/hats.glb', import.meta.url);
   const loader=new T.GLTFLoader();
-  const lowUrl=new URL('../assets/mochi-distance.glb?v=aster1',import.meta.url);
+  const lowUrl=new URL('../assets/mochi-distance.glb?v=prism1',import.meta.url);
   const suitUrl=new URL('../assets/outfits.glb',import.meta.url);
-  const partsUrl=new URL('../assets/nozzles.glb',import.meta.url);
+  const partsUrl=new URL('../assets/nozzles.glb?v=prism1',import.meta.url);
   const [body,styles,far,garments,nozzles]=await Promise.all([loader.loadAsync(url.href),loader.loadAsync(hatUrl.href),
     loader.loadAsync(lowUrl.href).catch(()=>null),loader.loadAsync(suitUrl.href),loader.loadAsync(partsUrl.href)]);
   packEnamel(nozzles.scene);
@@ -148,8 +160,8 @@ function paintwork(shader){
     float grain=clamp((dirt.b-.27)*1.65,-.24,.39);
     roughnessFactor=clamp(varnish.r+grain+.093*salt+wear*.15,.123,.88);
     float fabric=step(.85,varnish.b);
-    float stitch=sin(buildPoint.x*731.+buildPoint.z*190.)*sin(buildPoint.y*755.);
-    diffuseColor.rgb*=1.-.112*salt+.064*wear+fabric*(.078*stitch-.119);
+    // Thread normals and cavities are mipmapped in the shared surface pass.
+    diffuseColor.rgb*=1.-.112*salt+.064*wear-.096*fabric;
   `).replace('#include <metalnessmap_fragment>',`
     #include <metalnessmap_fragment>
     metalnessFactor=varnish.g;
@@ -159,12 +171,24 @@ function paintwork(shader){
     float edge=pow(1.-cosA,4.75);
     #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
       vec3 highlight=getIBLRadiance(normalize(vViewPosition),normal,.108+wear*.125);
-      float dielectric=(.044+.66*edge)*lacquer;
+      float dielectric=(.042+.84*edge)*lacquer;
       outgoingLight=mix(outgoingLight,highlight,dielectric);
     #endif
-    // Both effects are tagged in the same packed material table as enamel.
+    // Indicators and optics are tagged in the same packed material table as enamel.
     // Use the reflected view angle for the coated binocular lenses.
-    if(varnish.b>.57&&varnish.b<.69){
+    if(varnish.b>.39&&varnish.b<.45){
+      // The pressure needle sweeps 256 degrees around the local tank's
+      // turned brass spindle. Use the actual radius in metres in Coat space.
+      vec2 dial=buildPoint.xy-vec2(0.,.2);
+      float angle=(.5-charge)*4.47;
+      vec2 axis=vec2(sin(angle),cos(angle));
+      float along=dot(dial,axis);
+      float perp=dot(dial,vec2(axis.y,-axis.x));
+      float w=max(.0008,min(.014,fwidth(perp)*.61));
+      float sdf=max(abs(perp)+.055*along-.012,max(-along-.029,along-.109));
+      float needle=1.-smoothstep(-w,w,sdf);
+      outgoingLight=mix(outgoingLight,charge<.25?vec3(1.6,.035,.012):vec3(.012,.046,.093),needle);
+    }else if(varnish.b>.57&&varnish.b<.69){
       float film=.5+.5*cos(15.*cosA+buildPoint.x*13.);
       outgoingLight+=mix(vec3(.014,.22,.26),vec3(.2,.027,.235),film)*(.6+.68*edge);
     }else if(varnish.b>.72&&varnish.b<.83){
@@ -216,7 +240,7 @@ function finish(material, team) {
   const color = palettes[team][m.name];
   if (color) m.color.set(color);
   m.metalness = Math.min(m.metalness, .08);
-  if(m.name==='Glaze')m.onBeforeCompile=paintwork;
+  if(m.name==='Glaze'||m.name==='Canvas')m.onBeforeCompile=paintwork;
   if (m.name === 'EyeLight') {
     m.onBeforeCompile = lightUp;
   } else if (m.name === 'Spark') {
@@ -226,7 +250,7 @@ function finish(material, team) {
     m.roughness = .105;
     m.onBeforeCompile = glass;
   } else if (m.name !== 'Rubber') {
-    m.roughness = m.name === 'Glaze' ? .325 : .36;
+    m.roughness = m.name === 'Canvas' ? .68 : m.name === 'Glaze' ? .325 : .36;
   }
   if(m.name==='Citrus gold') {m.metalness=.50;m.roughness=.237;}
   if(m.name==='Glacier') {m.metalness=.19;m.roughness=.146;}
@@ -285,7 +309,7 @@ export class Mochi {
       const far=distanceMeshes.get(node.geometry);
       if(far)this.lods.push({node,near:node.geometry,far});
       node.material = finish(node.userData.base, team);
-      if(this.local&&node.parent===this.parts.Helmet&&node.material.name==='Glaze'){
+      if(this.local&&(node.parent===this.parts.Helmet||node.parent===this.parts.Coat)&&node.material.name==='Glaze'){
         const {tank,copy}=metered(node.material);
         this.meter=tank;
         node.material=copy;
@@ -353,6 +377,8 @@ export class Mochi {
       blinkAt>3.42 && idle ? 1-Math.abs(blinkAt-3.61)/.089 : 0);
     Eyes.scale.y = 1 - .96*blink;
     Eyes.position.x = idle ? .015*Math.sin(time*1.85) : 0;
+    Eyes.position.y = this.home.Eyes.y + (idle ? .008*Math.sin(time*1.61) : clamp(pitch,-.44,.45)*.024);
+    Eyes.scale.x = 1+blink*.045 + (motion.rush?.039:0);
     const lift=Math.abs(stride)*.057+(idle?.021:.014)*(1+bob);
     this.puppet.position.y=lift+this.bounce;
     this.puppet.rotation.z = -.075*stride-.11*tuck + (idle ? Math.sin(time * 1.75) * .031 : 0);

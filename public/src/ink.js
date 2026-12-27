@@ -5,6 +5,7 @@ import { COLS, ROWS, PALETTE, light as stage } from './court.js';
 // The simulation sends only the occupied cells. Reconstruct a liquid edge,
 // a normal for the raised rim and little bubbles on the GPU at screen scale.
 export function coatCourt(material, field, relief, cutAway) {
+  material.userData.mappedSurface=true;
   const seconds={value:0};
   material.onBeforeCompile=shader=>{
     cutAway(shader);
@@ -101,7 +102,9 @@ export function coatCourt(material, field, relief, cutAway) {
       vec3 soda=mix(mintColor,peachColor,side);
       float swirl=sin(p.x*.41+p.y*.33+wave.y*1.4)+sin(p.y*.6-wave.x*1.2);
       float ripples=.186*impulse.b+.144*(pit-.5)+.035*swirl+.027*(weather.r-.5);
-      vec3 liquid=soda*(.649+ripples-.198*lip-.087*seam+.019*evening);
+      // Pigment absorbs more light along the thick rounded edge.
+      vec3 absorption=exp(-(1.-soda)*(.081+.22*lip+.09*seam));
+      vec3 liquid=soda*absorption*(.585+ripples-.134*lip-.071*seam+.036*evening);
       liquid+=vec3(.003,.007,.009)*smoothstep(.4,1.8,swirl);
       liquid*=.91+.064*smoothstep(.05,.18,mineral.r)+.066*weather.g;
       // Paired specular dots with a faint shadow imply trapped air.
@@ -123,12 +126,12 @@ export function coatCourt(material, field, relief, cutAway) {
     shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
       float dry=mix(.88*bumps.z,.209+.16*bumps.z,wetPatch);
-      roughnessFactor=mix(dry,.204+swirl*.019+.063*pit,wetness);
+      roughnessFactor=mix(dry,.144+swirl*.017+.074*pit+.033*meniscus,wetness);
     `);
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`
       #include <normal_fragment_maps>
       vec2 profile=(bumps.xy-.5)*1.55;
-      vec2 tilt=mix(profile,crest*.98+wave*.033+distort*.013+profile*.101,wetness);
+      vec2 tilt=mix(profile,crest*1.06+wave*.047+distort*.016+profile*.087,wetness);
       normal=normalize(normal+mat3(viewMatrix)*vec3(tilt.x,0.,-tilt.y));
     `);
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -137,20 +140,18 @@ export function coatCourt(material, field, relief, cutAway) {
       // Clear liquid over dense pigment, reflecting the same source as the sky.
       vec3 spec=reflectedLight.directSpecular+reflectedLight.indirectSpecular;
       float strengthSpec=max(max(spec.r,spec.g),spec.b);
-      vec3 highlight=spec/(1.+strengthSpec*.962);
+      vec3 highlight=spec/(1.+strengthSpec*.53);
       vec3 litInk=outgoingLight-spec+highlight*mix(vec3(1.),soda,.16)+liquid*(.027+.145*evening);
       #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
         if(wetness>.0){
           vec3 sheen=getIBLRadiance(gaze,normal,.105+.021*swirl);
-          litInk+=min(sheen,vec3(1.78))*(.031+.238*f);
+          litInk=mix(litInk,min(sheen,vec3(3.2)),.025+.324*f);
         }
       #endif
       litInk=mix(litInk,litInk*.684+liquid*.372,sunset);
       outgoingLight=mix(outgoingLight,litInk,wetness);
       outgoingLight*=mix(vec3(.19,.27,.41),vec3(1.),cavity);
       #include <opaque_fragment>
-      // RGB stays opaque. Alpha is the reflection mask in the scene target.
-      gl_FragColor.a=1.-max(wetness*.91,wetPatch*.27);
     `);
   };
   return seconds;

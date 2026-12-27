@@ -1,8 +1,8 @@
 # SODA SPLASH!　ソーダスプラッシュ！
 
-[![ミント色の猫耳ロボット、モチと海辺の桟橋](public/assets/share.jpg)](https://oisiigit.github.io/ink-rush-arena/)
+[![SODA SPLASH! 新しいモチとアスター湾](public/assets/share.jpg?v=prism1)](https://oisiigit.github.io/ink-rush-arena/)
 
-**[ブラウザーで遊ぶ](https://oisiigit.github.io/ink-rush-arena/)**
+**[ブラウザーで遊ぶ](https://oisiigit.github.io/ink-rush-arena/?v=prism1)**
 
 猫耳ロボットのモチと、架空の港町でソーダを撃ち合うオンライン3Dアクション。**1試合90秒、全12モード、15ステージ、最大12人**。PCやiPadのブラウザーから参加できます。
 
@@ -157,6 +157,8 @@
 ## 動作環境と通信
 
 WebGL 2が有効なブラウザーを使ってください。スマートフォンは横持ちにすると周囲を見渡しやすくなります。
+
+通信時は本名や連絡先を表示名に使わないでください。公開版へのアクセス時はGitHubが接続元IPを記録します。オンラインでは表示名とゲーム用ID、戦績が参加者の端末に残る場合があります。WebRTCで直接つないだ相手にIPアドレスが伝わることもあります。ボイスは初期オフです。ボット戦では対戦相手との接続がありません。
 
 公開版はGitHub Pagesから配信します。対戦ルームの接続にはPeerJS CloudとWebRTCを使い、ホストのブラウザーで残り時間、インクの所有者、当たり判定、勝敗を計算します。接続サービスやネットワークの制限で参加できない場合があります。招待リンクとコードは一緒に遊ぶ相手にだけ共有してください。
 

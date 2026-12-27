@@ -22,24 +22,43 @@ export const surfaces=Object.create(null);
 const TAU=2*Math.PI;
 let pending;
 
+// Decode log radiance *before* the final 2x2 reduction so a hot lamp
+// contributes its energy to a rough surface even when it is subpixel.
+const radiance=Float32Array.from({length:256},(_,i)=>(2**(i/25.5)-1)/64);
+export function filterRadiance(pixels,width){
+  const linear=new Uint16Array(4*width*(width/2));
+  const stride=8*width;
+  let dst=0;
+  for(let y=0;y<width/2;y++){
+    const v=Math.PI/width;
+    const areaA=Math.sin((y*2+.5)*v),areaB=Math.sin((y*2+1.5)*v);
+    const a=.5*areaA/(areaA+areaB),b=.5-a;
+    for(let x=0;x<width;x++){
+      const offset=2*y*stride+x*8;
+      for(let c=0;c<3;c++){
+        const i=offset+c,j=i+stride;
+        const value=a*(radiance[pixels[i]]+radiance[pixels[i+4]])+
+          b*(radiance[pixels[j]]+radiance[pixels[j+4]]);
+        linear[dst++]=T.DataUtils.toHalfFloat(value);
+      }
+      linear[dst++]=0x3c00;
+    }
+  }
+  return linear;
+}
+
 function lightingMap(source,width){
   const canvas=document.createElement('canvas');
-  canvas.width=width;canvas.height=width/2;
+  const side=2*width;
+  canvas.width=side;canvas.height=width;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   const w=source.width,h=source.height;
   ctx.imageSmoothingQuality='high';
-  ctx.drawImage(source,0,0,w,h*3/8,0,0,width,width*3/16);
-  ctx.drawImage(source,0,h*3/8,w,h/2,0,width*3/16,width,width/16);
-  ctx.drawImage(source,0,h*7/8,w,h/8,0,width/4,width,width/4);
-  const pixels=ctx.getImageData(0,0,width,width/2).data;
-  const linear=new Uint16Array(pixels.length);
-  const lookup=Array.from({length:256},(_,n)=>T.DataUtils.toHalfFloat((2**(n/25.5)-1)/64));
-  for(let i=0;i<pixels.length;i+=4){
-    linear[i]=lookup[pixels[i]];
-    linear[i+1]=lookup[pixels[i+1]];
-    linear[i+2]=lookup[pixels[i+2]];
-    linear[i+3]=0x3c00;
-  }
+  ctx.drawImage(source,0,0,w,h*3/8,0,0,side,side*3/16);
+  ctx.drawImage(source,0,h*3/8,w,h/2,0,side*3/16,side,side/16);
+  ctx.drawImage(source,0,h*7/8,w,h/8,0,side/4,side,side/4);
+  const linear=filterRadiance(ctx.getImageData(0,0,side,width).data,width);
+  canvas.width=canvas.height=1;
   const t=new T.DataTexture(linear,width,width/2,T.RGBAFormat,T.HalfFloatType);
   t.mapping=T.EquirectangularReflectionMapping;
   t.colorSpace=T.LinearSRGBColorSpace;
@@ -88,7 +107,7 @@ export function coastLight(scene,index,lobby){
   const turn=aim-.25;
   scene.environment=tex.env;
   scene.environmentRotation.set(0,TAU*turn,0);
-  scene.environmentIntensity=[1.01,1.02,.74][index];
+  scene.environmentIntensity=[1.01,1.02,.84][index];
   return {tex:tex.sky,turn};
 }
 
@@ -103,7 +122,14 @@ export const skySample=`
     float u=atan(d.z,d.x)*.159154943+.5+turn;
     float y=asin(clamp(d.y,-1.,1.))*.318309886;
     float v=.125+min(y,0.)*.25+clamp(y,0.,.125)*4.+max(y-.125,0.);
-    vec3 enc=textureLod(sky,vec2(u,v),lod).rgb;
+    // Use an angular footprint as well as the material's reflection
+    // LOD. The panorama has a higher texel density near the horizon.
+    vec2 chart=vec2(u,v);
+    vec2 footprint=fwidth(chart);
+    footprint.x=min(footprint.x,abs(1.-footprint.x));
+    footprint*=vec2(textureSize(sky,0));
+    float level=.5*log2(max(1.,dot(footprint,footprint)))-.39;
+    vec3 enc=textureLod(sky,chart,max(lod,level)).rgb;
     return (exp2(enc*10.)-1.)/64.;
   }
 `;

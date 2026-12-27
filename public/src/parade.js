@@ -20,12 +20,14 @@ export class CrowdDraw {
         mesh.name='Runner / '+part.parent.name;
         mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
         mesh.count=0;
+        mesh.userData.poseKeys=[];
         mesh.frustumCulled=false;
         mesh.receiveShadow=part.receiveShadow;
         this.batches.set(key,mesh);
         this.scene.add(mesh);
       }
       mesh.castShadow=(!this.useProxy&&part.castShadow)||(mesh.count!==0&&mesh.castShadow);
+      mesh.userData.poseKeys[mesh.count]=part.id;
       mesh.setMatrixAt(mesh.count++,part.matrixWorld);
     };
   }

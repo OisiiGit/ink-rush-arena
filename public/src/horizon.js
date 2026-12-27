@@ -93,7 +93,7 @@ export function waterPlane(lobby) {
   const waves=waveTexture();
   const material=new T.ShaderMaterial({
     defines:{MIRROR_SHORE:1},
-    uniforms:{...uniforms(), waves:{value:waves}, shore:{value:null}, mirror:{value:new T.Matrix4()}},
+    uniforms:{...uniforms(), priorClock:{value:0}, waves:{value:waves}, shore:{value:null}, mirror:{value:new T.Matrix4()}},
     vertexShader:`
       uniform float clock;
       varying vec3 surface;
@@ -102,6 +102,10 @@ export function waterPlane(lobby) {
         uniform mat4 mirror;
         varying vec4 projection;
       #endif
+      #ifdef PRIOR_WAVES
+        uniform float priorClock;
+        vec3 priorSurface;
+      #endif
       // A deep-water gravity wave has angular frequency sqrt(g * k).
       void wave(inout vec3 p,vec2 seed,vec2 heading,float lengthM,float amp,float phase){
         float k=6.2831853/lengthM;
@@ -109,15 +113,26 @@ export function waterPlane(lobby) {
         p.y+=amp*sin(a);
         p.xz+=.49*amp*cos(a)*heading;
         gradient+=k*amp*cos(a)*heading;
+        #ifdef PRIOR_WAVES
+          float oldPhase=a+sqrt(9.81*k)*(clock-priorClock);
+          priorSurface.y+=amp*sin(oldPhase);
+          priorSurface.xz+=.49*amp*cos(oldPhase)*heading;
+        #endif
       }
       void main() {
         vec3 p=(modelMatrix*vec4(position,1.)).xyz;
+        #ifdef PRIOR_WAVES
+          priorSurface=p;
+        #endif
         vec2 xz=p.xz;
         gradient=vec2(0.);
         wave(p,xz,vec2(.8,-.6),9.4,.065,1.3);
         wave(p,xz,vec2(.447,.894),5.32,.042,2.7);
         wave(p,xz,vec2(-.28,.96),3.65,.023,0.);
         surface=p;
+        #ifdef PRIOR_WAVES
+          priorPosition=previousClip*vec4(priorSurface,1.);
+        #endif
         #ifdef MIRROR_SHORE
           projection=mirror*vec4(p,1.);
         #endif
@@ -156,14 +171,21 @@ export function waterPlane(lobby) {
           uv+=slope*.145;
           if(all(greaterThan(uv,vec2(.004)))&&all(lessThan(uv,vec2(.996)))){
             vec4 land=texture2D(shore,uv);
-            reflected=mix(reflected,land.rgb,land.a);
+            float edge=min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y));
+            reflected=mix(reflected,land.rgb,smoothstep(.004,.041,edge)*clamp(land.a,0.,1.));
           }
         #endif
-        float fresnel=.021+.979*pow(1.-clamp(dot(n,-incident),.0,1.),4.75);
+        // Unpolarized dielectric Fresnel at an air / seawater interface.
+        float ni=1.339;
+        float ca=clamp(dot(n,-incident),.0,1.);
+        float cb=sqrt(1.-(1.-ca*ca)/(ni*ni));
+        float rs=(ca-ni*cb)/(ca+ni*cb);
+        float rp=(ni*ca-cb)/(ni*ca+cb);
+        float fresnel=.5*(rs*rs+rp*rp);
         vec3 deep=mix(vec3(.008,.071,.082),vec3(.047,.066,.075),dusk);
         deep=mix(deep,vec3(.002,.008,.017),night);
         deep*=.81+.32*curl.y+.43*dot(n,vec3(-.4,.32,.87));
-        vec3 water=mix(deep,reflected,min(.985,.082+fresnel*.94));
+        vec3 water=mix(deep,reflected,fresnel);
         float az=(mix(${solarHeading[0]},${solarHeading[1]},dusk)-.25-turn)*6.2831853;
         vec3 sun=normalize(vec3(sin(az),mix(1.04,.085,dusk),-cos(az)));
         float fire=max(0.,dot(sun,ray));
@@ -175,6 +197,7 @@ export function waterPlane(lobby) {
         #include <colorspace_fragment>
       }`
   });
+  material.userData.ocean=true;
   const divisions=lobby?158:78;
   const plane=new T.PlaneGeometry(1,1,divisions,divisions);
   const pos=plane.getAttribute('position');
@@ -196,10 +219,17 @@ export function shoreReflection(scene,water,lobby) {
   const look=new T.Vector3();
   const u=water.material.uniforms;
   u.shore.value=target.texture;
-  let last=-Infinity;
+  let last=-Infinity,configured=false;
   const update=(time,renderer,camera,lite)=>{
     if(time>=last && time-last<(lobby?(lite?.6:.09):lite?.125:.048))return;
     last=time;
+    if(!configured){
+      const gl=renderer.getContext();
+      if(gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float')){
+        target.texture.type=T.HalfFloatType;
+      }
+      configured=true;
+    }
     reflected.copy(camera,false);
     reflected.layers.set(1);
     reflected.position.y=2*plane-camera.position.y;
