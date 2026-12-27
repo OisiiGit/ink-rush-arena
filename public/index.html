@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#10242e">
+  <title>SODA SPLASH! | ソーダスプラッシュ！</title>
+  <meta name="description" content="猫耳ロボットのモチが架空の港町で大暴れ！ ランダム戦、全員が敵、王座、一撃スナイパーなど全12モード・15ステージの3Dインクバトル。">
+  <meta property="og:title" content="SODA SPLASH!｜ソーダスプラッシュ！">
+  <meta property="og:description" content="12モードから抽選するランダム戦や友だちルームで、最大12人の90秒インクバトルに挑もう！">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:url" content="https://oisiigit.github.io/ink-rush-arena/">
+  <meta property="og:image" content="https://oisiigit.github.io/ink-rush-arena/assets/share.jpg?v=bay1">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="./assets/mark.svg">
+  <link rel="apple-touch-icon" href="./assets/icon.png">
+  <link rel="preload" href="./assets/nunito.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="./assets/mochi.glb?v=aster1" as="fetch" crossorigin>
+  <link rel="preload" href="./assets/nozzles.glb" as="fetch" crossorigin>
+  <link rel="preload" href="./assets/outfits.glb" as="fetch" crossorigin>
+  <link rel="preload" href="./assets/hats.glb" as="fetch" crossorigin>
+  <link rel="stylesheet" href="./soda.css?v=bay1">
+  <link rel="stylesheet" href="./arena.css?v=bay1">
+  <link rel="stylesheet" href="./club.css?v=bay1">
+  <link rel="stylesheet" href="./modes.css?v=aster4">
+  <link rel="stylesheet" href="./gyro.css?v=aster5">
+  <link rel="stylesheet" href="./venues.css?v=bay1">
+  <script type="importmap">
+  {
+    "imports": {
+      "./vendor/three.module.js": "./vendor/three.module.js?v=quay1",
+      "./src/battle.js": "./src/battle.js?v=bay1",
+      "./src/hud.js": "./src/hud.js?v=bay1",
+      "./src/brand.js": "./src/brand.js?v=aster4",
+      "./src/studio.js": "./src/studio.js?v=bay1",
+      "./src/podium.js": "./src/podium.js?v=aster4",
+      "./src/scenery.js": "./src/scenery.js?v=aster4",
+      "./src/toy.js": "./src/toy.js?v=aster4",
+      "./src/pier.js": "./src/pier.js?v=bay1",
+      "./src/horizon.js": "./src/horizon.js?v=aster4",
+      "./src/dockyard.js": "./src/dockyard.js?v=quay1",
+      "./src/lagoon.js": "./src/lagoon.js?v=lift1",
+      "./src/lens.js": "./src/lens.js?v=aster5",
+      "./src/radiance.js": "./src/radiance.js?v=aster4",
+      "./src/waves.js": "./src/waves.js?v=quay1",
+      "./src/ink.js": "./src/ink.js?v=bay1",
+      "./src/splashes.js": "./src/splashes.js?v=aster4",
+      "./src/stickers.js": "./src/stickers.js?v=bay1",
+      "./src/festival.js": "./src/festival.js?v=aster4",
+      "./src/controller.js": "./src/controller.js?v=aster4",
+      "./src/court.js": "./src/court.js?v=bay1",
+      "./src/effects.js": "./src/effects.js?v=bay1",
+      "./src/music.js": "./src/music.js?v=bay1",
+      "./src/match.js": "./src/match.js?v=bay1",
+      "./src/paint.js": "./src/paint.js?v=aster4",
+      "./src/bots.js": "./src/bots.js?v=bay1",
+      "./src/sync.js": "./src/sync.js?v=aster4",
+      "./src/flight.js": "./src/flight.js?v=lift1",
+      "./src/bombs.js": "./src/bombs.js?v=aster4",
+      "./src/foam.js": "./src/foam.js?v=lift1",
+      "./src/room.js": "./src/room.js?v=bay1",
+      "./src/viaduct.js": "./src/viaduct.js?v=bay1",
+      "./src/wake.js": "./src/wake.js?v=aster4",
+      "./src/squads.js": "./src/squads.js?v=bay1",
+      "./src/surge.js": "./src/surge.js?v=bay1",
+      "./src/wardrobe.js": "./src/wardrobe.js?v=bay1",
+      "./src/records.js": "./src/records.js?v=aster4",
+      "./src/pad.js": "./src/pad.js?v=aster4",
+      "./src/voice.js": "./src/voice.js?v=aster4",
+      "./src/beacons.js": "./src/beacons.js?v=aster4",
+      "./src/goals.js": "./src/goals.js?v=bay1",
+      "./src/rule-menu.js": "./src/rule-menu.js?v=aster4",
+      "./src/rules.js": "./src/rules.js?v=aster4",
+      "./src/sniper.js": "./src/sniper.js?v=aster4",
+      "./src/hudscore.js": "./src/hudscore.js?v=aster4",
+      "./src/gyro.js": "./src/gyro.js?v=aster4",
+      "./src/motion.js": "./src/motion.js?v=aster4",
+      "./src/motion-link.js": "./src/motion-link.js?v=aster4",
+      "./src/switch-input.js": "./src/switch-input.js?v=aster4",
+      "./src/gestures.js": "./src/gestures.js?v=aster4",
+      "./src/parade.js": "./src/parade.js?v=aster4",
+      "./src/waterbus.js": "./src/waterbus.js?v=aster4",
+      "./src/playlist.js": "./src/playlist.js?v=bay1",
+      "./src/venues.js": "./src/venues.js?v=bay1",
+      "./src/venue-menu.js": "./src/venue-menu.js?v=bay1",
+      "./src/landmarks.js": "./src/landmarks.js?v=bay1",
+      "./src/queue.js": "./src/queue.js?v=bay1",
+      "./src/fizz.js": "./src/fizz.js?v=bay1"
+    }
+  }
+  </script>
+  <script type="module" src="./src/main.js?v=bay1"></script>
+</head>
+<body>
+  <canvas id="world" aria-label="アスター湾の3Dアリーナ"></canvas>
+  <div id="loading" class="splash">
+    <img class="loading-pet" src="./assets/mark.svg" width="108" height="108" alt="" draggable="false">
+    <div class="loading-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+    <p id="load-message" role="status">ソーダピアを準備中…</p>
+    <button class="pill" id="reload" hidden>再読み込み</button>
+  </div>
+  <main id="home" hidden>
+    <div id="gyro-box">
+      <button id="gyro" data-icon="gyro" aria-pressed="false" aria-describedby="gyro-tip"><span>ジャイロ</span><b id="gyro-state">OFF</b></button>
+      <button id="gyro-more" data-icon="adjust" aria-label="ジャイロ設定"></button>
+      <span id="gyro-tip" role="status" hidden></span>
+    </div>
+    <div class="toolbar">
+      <button class="pill rank" id="rank" data-icon="trophy" aria-label="ランキング">ランキング</button>
+      <button class="pill dress" id="dress" data-icon="bow" aria-label="きせかえ">きせかえ</button>
+      <button class="pill custom" id="custom" data-icon="adjust" aria-label="カスタム">カスタム</button>
+      <button class="pill help" id="help" data-icon="help">あそびかた</button>
+      <button class="pill square" id="sound" data-icon="sound" aria-label="サウンドをオフ" aria-pressed="true"></button>
+      <button class="pill square" id="full" data-icon="full" aria-label="全画面表示"></button>
+    </div>
+    <div class="start-panel">
+      <h1 aria-label="SODA SPLASH! ソーダスプラッシュ！"><canvas id="title-art" width="1152" height="620" aria-hidden="true"></canvas></h1>
+      <div class="start-options">
+        <button id="rules" class="rule-switch" aria-label="バトルモードを変更"></button>
+        <button class="chunky yellow" id="match" data-icon="globe">ランダム戦</button>
+        <div class="private-actions">
+          <button class="chunky cream" id="friends" data-icon="friends">友だちと対戦</button>
+          <button class="chunky cream" id="solo" data-icon="pad">ひとりで遊ぶ</button>
+        </div>
+      </div>
+    </div>
+    <div id="pet" role="button" tabindex="0" aria-label="キャラクターのモチ。ドラッグまたは左右キーで回転"></div>
+    <div class="team-picker" role="group" aria-label="ひとりプレイとルーム作成時のチーム">
+      <button class="choice mint" id="mint" aria-pressed="true"><i></i>ミント</button>
+      <button class="choice peach" id="peach" aria-pressed="false"><i></i>ピーチ</button>
+    </div>
+    <button class="stage-label" id="location"><span data-icon="pin"><span id="current-stage">ソーダピア</span></span><i></i><span id="current-gun">ラムネポップ</span><i></i><span id="current-size">6 vs 6</span><i></i><span>90秒</span></button>
+  </main>
+  <section id="game" aria-label="対戦" hidden>
+    <canvas id="velocity" aria-hidden="true" hidden></canvas>
+    <div id="viewfinder" aria-hidden="true" hidden><i></i></div>
+    <div class="hit-edge" id="hit-edge"></div>
+    <div class="clock-wrap">
+      <div class="scores"><strong id="mint-score">0.0%</strong><span id="clock">1:30</span><strong id="peach-score">0.0%</strong></div>
+      <div class="rule-meter"><span id="rule-note"></span><span id="zone-status" hidden></span></div>
+      <div id="crews" aria-hidden="true"></div>
+      <div class="coverage"><i id="mint-line"></i><i id="peach-line"></i></div>
+    </div>
+    <button id="menu" class="pill square" data-icon="pause" aria-label="メニューを開く"></button>
+    <button id="gyro-center" data-icon="center" aria-label="照準リセット" hidden><span>リセット</span></button>
+    <button id="voice-hud" data-icon="mic" aria-label="ボイスチャット C" hidden><span id="voice-state">ボイス OFF</span><kbd>C</kbd></button>
+    <button id="talk" data-icon="mic" aria-label="押している間だけ話す" hidden><kbd>V</kbd></button>
+    <span id="speaking" hidden></span>
+    <div id="map-box"><canvas id="map" width="180" height="252" aria-label="インクの塗り状況"></canvas></div>
+    <div id="reticle" aria-hidden="true"><i></i></div>
+    <div id="danger" aria-hidden="true" hidden></div>
+    <div id="finish-call" role="status" hidden>ラスト<span>30</span>秒！</div>
+    <div id="combo" role="status" hidden></div>
+    <div id="feed" aria-hidden="true"></div>
+    <div id="shout" role="status" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <div class="meters">
+      <div class="team-face" id="team-face"><i></i><i></i></div>
+      <div class="resources">
+        <div class="health"><i id="hp"></i></div>
+        <div class="tank"><i id="ink"></i></div>
+      </div>
+      <b id="ink-amount">100%</b>
+    </div>
+    <div class="key-strip">
+      <span><kbd>WASD</kbd> 移動</span><span><kbd>左クリック</kbd> 撃つ</span><span><kbd>Shift</kbd> 潜る</span><span><kbd>Space</kbd> ジャンプ</span>
+    </div>
+    <div class="key-strip pad-guide">
+      <span><kbd>L</kbd> 移動</span><span><kbd>R</kbd> 狙う</span><span><kbd id="pad-fire">RT</kbd> 撃つ</span><span><kbd id="pad-dive">LT</kbd> 潜る</span><span><kbd id="pad-jump">A</kbd> ジャンプ</span><span><kbd id="pad-center">X</kbd> リセット</span>
+    </div>
+    <button id="bomb" class="ability" data-icon="bomb" aria-label="ソーダボム"><b id="bomb-key">Q</b><span id="bomb-ready">ボム</span></button>
+    <button id="rush" class="ability" data-icon="bolt" aria-label="ソーダラッシュ"><b id="rush-key">E</b><span id="rush-ready">0%</span></button>
+    <div id="touch-controls">
+      <div id="stick"><i></i></div>
+      <button id="jump" class="ability" data-icon="jump" aria-label="ジャンプ"></button>
+      <button id="dive" class="ability" data-icon="drop" aria-label="潜る"></button>
+      <button id="fire" class="ability" data-icon="aim" aria-label="インクを撃つ"></button>
+    </div>
+  </section>
+  <dialog id="modal" aria-labelledby="modal-title">
+    <form method="dialog" id="close-form"><button id="close" class="pill square" aria-label="閉じる" data-icon="close"></button></form>
+    <div id="panel"></div>
+  </dialog>
+  <noscript>遊ぶにはブラウザーのJavaScriptを有効にしてください。</noscript>
+</body>
+</html>
