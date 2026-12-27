@@ -2,6 +2,7 @@ import { WIDTH, LENGTH, ROUND_TIME, clamp, angleDiff } from './court.js';
 import { move, idle } from './match.js';
 import { validSeat } from './squads.js';
 import { fly } from './flight.js';
+import { boltDelay } from './sniper.js';
 
 const fields = ['x','y','z','yaw','pitch','vy','airSpeed','speed','step','ink','hp','shield','hurt','dead','cooldown','points','tags','deaths','respawnSerial','gun','charge','rush','objective','streak','reload','spawnYaw'];
 const shotFields = ['id','owner','team','x','y','z','vx','vy','vz','life','gun'];
@@ -16,12 +17,12 @@ const bit=v=>v===0||v===1;
 const inRange=(v,lo,hi)=>v>=lo&&v<=hi;
 const maxFalls=1+Math.floor(ROUND_TIME/2.45);
 
-function possiblePlayer(p,count){
+function possiblePlayer(p,count,maxReload){
   return Math.abs(p.x)<=WIDTH/2+.5&&Math.abs(p.z)<=LENGTH/2+.5&&inRange(p.y,-.1,8)&&
     inRange(p.pitch,-.84,.53)&&Math.abs(p.vy)<32&&inRange(p.speed,0,10.21)&&
     inRange(p.airSpeed,0,10.21)&&inRange(p.ink,0,100)&&inRange(p.hp,0,100)&&
     inRange(p.hurt,0,1)&&inRange(p.shield,0,2.01)&&inRange(p.dead,0,2.46)&&
-    inRange(p.cooldown,0,8.01)&&inRange(p.reload,0,1.2)&&inRange(p.rush,0,5.01)&&
+    inRange(p.cooldown,0,8.01)&&inRange(p.reload,0,maxReload)&&inRange(p.rush,0,5.01)&&
     inRange(p.charge,0,100)&&uint(p.respawnSerial,maxFalls)&&
     uint(p.points)&&uint(p.objective)&&uint(p.tags,maxFalls*(count-1))&&
     uint(p.deaths,maxFalls)&&uint(p.streak,p.tags)&&[0,1,2].includes(p.gun);
@@ -44,7 +45,7 @@ function parseInput(packet) {
   if (!vector(packet.control,6)) return null;
   const [x,z,yaw,pitch,shoot,dive] = packet.control;
   if(!bit(shoot)||!bit(dive))return null;
-  return {x:clamp(x,-1,1),z:clamp(z,-1,1),yaw:clamp(yaw,-20,20),pitch:clamp(pitch,-.83,.50),
+  return {x:clamp(x,-1,1),z:clamp(z,-1,1),yaw:clamp(yaw,-20,20),pitch:clamp(pitch,-.83,.52),
     shoot:Boolean(shoot),dive:Boolean(dive),jump:false,bomb:false};
 }
 
@@ -77,7 +78,9 @@ function parseFrame(data,count,match) {
   if (!Array.isArray(data.p) || data.p.length!==count || !data.p.every(row=>vector(row,fields.length+3)&&bit(row.at(-1))&&bit(row.at(-2))&&bit(row.at(-3))) ||
       !Array.isArray(data.b) || data.b.length>count*22 || !data.b.every(row=>vector(row,shotFields.length+1)&&bit(row.at(-1))))return null;
   const players=data.p.map(row=>({...makeObject(row,fields),onPad:!!row.at(-3),diving:!!row.at(-2),grounded:!!row.at(-1)}));
-  if(!players.every(p=>possiblePlayer(p,count)))return null;
+  // A bot can inherit a seat during play. Use the round's longest legal reload.
+  const maxReload=match.rule.sniper?compact(boltDelay(true,match.options?.difficulty)):1.2;
+  if(!players.every(p=>possiblePlayer(p,count,maxReload)))return null;
   const shots=data.b.map(row=>({...makeObject(row,shotFields),bomb:!!row.at(-1)}));
   if(!shots.every(b=>possibleShot(b,count)))return null;
   return {players,shots,g};
