@@ -26,10 +26,23 @@ function impactPlane(x,y,z) {
 
 function crownMaterial() {
   const m=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.18,flatShading:true});
+  m.userData.mappedSurface=true;
   m.onBeforeCompile=shader=>{
     shader.uniforms.a={value:new T.Color(PALETTE[0])};
     shader.uniforms.b={value:new T.Color(PALETTE[1])};
-    shader.vertexShader='uniform vec3 a,b; varying vec3 splashShape;\n'+shader.vertexShader
+    shader.vertexShader=`
+      uniform vec3 a,b;
+      varying vec3 splashShape;
+      #ifdef PRIOR_POSE
+        attribute float priorAge;
+        #define PREVIOUS_VERTEX priorCrown
+      #endif
+      vec3 crown(float age,float angle,float crest,float fringe,float curl){
+        float height=(.236+.73*crest*crest+.24*fringe+.052*cos(17.*angle+instanceColor.g*3.))*4.*age*(1.-age);
+        float radius=(.21+.75*sqrt(age))*(.96+.14*fringe)+.13*uv.y*uv.y+.057*curl;
+        return vec3(cos(angle)*radius,uv.y*height,sin(angle)*radius);
+      }
+    `+shader.vertexShader
       .replace('#include <color_vertex>','vColor.xyz=mix(a,b,instanceColor.r);')
       .replace('#include <begin_vertex>',`
         float age=instanceColor.b;
@@ -37,10 +50,11 @@ function crownMaterial() {
         float angle=6.2831853*uv.x;
         float crest=.5+.5*sin(6.*angle+bias*12.+.82*sin(3.*angle));
         float fringe=.5+.5*sin(4.*angle+12.*bias);
-        float height=(.236+.73*crest*crest+.24*fringe+.052*cos(17.*angle+bias*3.))*4.*age*(1.-age);
         float curl=smoothstep(.66,.93,uv.y)-.54*smoothstep(.90,1.,uv.y);
-        float radius=(.21+.75*sqrt(age))*(.96+.14*fringe)+.13*uv.y*uv.y+.057*curl;
-        vec3 transformed=vec3(cos(angle)*radius,uv.y*height,sin(angle)*radius);
+        vec3 transformed=crown(age,angle,crest,fringe,curl);
+        #ifdef PRIOR_POSE
+          vec3 priorCrown=crown(priorAge,angle,crest,fringe,curl);
+        #endif
 
         splashShape=vec3(uv.y,age,crest);
       `);
@@ -73,6 +87,10 @@ export class Splashes {
     const g=new T.PlaneGeometry(1,1,108,9);
     this.spray=new T.InstancedMesh(g,crownMaterial(),36);
     this.spray.frustumCulled=false;
+    this.spray.userData.poseKeys=[];
+    this.previousAge=new T.InstancedBufferAttribute(new Float32Array(36),1);
+    this.previousAge.setUsage(T.DynamicDrawUsage);
+    g.setAttribute('priorAge',this.previousAge);
     this.spray.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.values=new T.Color();
     this.spray.setColorAt(0,this.values);
@@ -115,11 +133,14 @@ export class Splashes {
       m.quaternion.setFromUnitVectors(up,p.n);
       m.scale.set(p.scale,p.scale*.78,p.scale);
       m.updateMatrix();
+      this.spray.userData.poseKeys[i]=p;
+      this.previousAge.setX(i,Math.max(0,(p.time-dt)/p.duration));
       this.spray.setMatrixAt(i,m.matrix);
       this.spray.setColorAt(i++,this.values.setRGB(p.team,p.seed,t));
     }
-    this.spray.count=i;
+    this.spray.count=this.spray.userData.poseKeys.length=i;
     if(i) {
+      this.previousAge.needsUpdate=true;
       this.spray.instanceMatrix.needsUpdate=true;
       this.spray.instanceColor.needsUpdate=true;
     }

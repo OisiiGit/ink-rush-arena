@@ -5,6 +5,7 @@ import { clamp } from './court.js';
 import { preparePort } from './radiance.js';
 import { podium } from './podium.js';
 import { venue } from './venues.js';
+import { Finishes } from './finishes.js';
 import { Lens } from './lens.js';
 
 export class Display {
@@ -19,8 +20,12 @@ export class Display {
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     // On the direct (mobile) path apply a highlight shoulder in the
     // material shaders. Offscreen scene passes stay in linear light.
-    this.renderer.toneMapping=T.NeutralToneMapping;
-    this.renderer.toneMappingExposure=1.085;
+    this.renderer.toneMapping=T.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure=.88;
+    this.finishes=new Finishes();
+    this.hasHDR=Lens.supported(this.renderer);
+    this.still=matchMedia('(prefers-reduced-motion:reduce)');
+    this.blur=.65;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = T.PCFSoftShadowMap;
     this.renderer.info.autoReset = false;
@@ -38,6 +43,7 @@ export class Display {
     const preset=value===1||value===2?value:0;
     if(preset===this.preset)return;
     this.preset=preset;
+    this.lens?.temporal.reset();
     this.quality=1;
     this.good=this.samples=this.renderTime=0;
     this.autoLite=false;
@@ -53,7 +59,7 @@ export class Display {
     const w=frame.clientWidth,h=frame.clientHeight;
     if(!w||!h)return;
     const high=this.preset===1, lite=this.preset===2;
-    const limit=high?3200000:lite?1120000:2280000;
+    const limit=high?(this.touch?1750000:3200000):lite?1120000:2280000;
     const pixels=high?Math.max(devicePixelRatio,1.2):devicePixelRatio;
     let dpr = Math.max(.55,Math.min(pixels,lite?1:high?2:1.65,Math.sqrt(limit/(w*h)))*this.quality);
     if(this.stableSurface) {
@@ -79,41 +85,66 @@ export class Display {
     this.size = {w,h,dpr,pw,ph};
   }
   sample(dt) {
-    if (dt > .35 || dt <= 0) return;
+    if(dt<=0||dt>.5)return;
     this.samples++;
     this.renderTime += dt;
     if (this.samples < 16 && this.renderTime<1.6) return;
     const average=this.renderTime/this.samples;
     const minimum=this.preset===1?.84:.60;
-    if (average>.036 && this.quality>minimum) {
+    if(average>(this.preset===1?.035:.027)&&this.quality>minimum){
+      this.good=0;
       this.quality = Math.max(minimum,this.quality - (average>.075?.26:.126));
-      if(!this.preset && this.quality<.77)this.autoLite=true;
+      if(!this.preset&&!this.autoLite&&this.quality<.77){
+        this.autoLite=true;
+        this.lens?.dispose();
+        this.lens=null;
+      }
       this.resize();
     } else if(average<.0195&&this.quality<1) {
       if((this.good=(this.good||0)+1)>=12){
         this.good=0;
         this.quality=Math.min(1,this.quality+.075);
+        // A long spell of fast frames lets auto recover once any loading
+        // spike has passed. Hysteresis avoids rapid quality switches.
+        if(this.autoLite&&this.quality>=.97)this.autoLite=false;
       }
       this.resize();
     }else this.good=0;
+    if(this.quality===1&&!this.preset)this.autoLite=false;
     this.samples = this.renderTime = 0;
   }
-  draw(scene,camera) {
-    this.renderer.info.reset();
-    // Update the sun's shadow map at most 30 times per second on touch.
-    // Movement, aiming, particles and the visible animation keep full cadence.
-    const sun=this.renderer.shadowMap,now=performance.now();
+  usesLens(scene) {
+    return this.hasHDR&&(this.preset===1||(!this.preset&&!this.touch&&(scene.userData.lobby||!this.autoLite)));
+  }
+  motionAvailable(){
+    return this.hasHDR&&!this.still.matches&&(this.preset===1||(!this.preset&&!this.touch&&!this.autoLite));
+  }
+  draw(scene,camera,elapsed) {
+    const r=this.renderer;
+    r.info.reset();
+    const sun=r.shadowMap,now=performance.now();
+    const dt=elapsed??(now-(this.lastFrame??now))*.001;
+    this.lastFrame=now;
+    // Keep the lighting budget independent of input and simulation ticks.
     const budget=!this.preset&&!scene.userData.lobby&&(this.touch||this.autoLite);
     sun.autoUpdate=!budget||this.lightScene!==scene||now-(this.shadowTime||0)>=32;
     if(sun.autoUpdate){this.shadowTime=now;this.lightScene=scene;}
-    const effects=this.preset===1 || (!this.preset && !this.touch && (scene.userData.lobby || !this.autoLite));
-    if(effects) {
-      this.lens??=new Lens(this.renderer);
-      this.lens.draw(scene,camera,this.size.pw,this.size.ph);
-    } else {
-      this.renderer.render(scene,camera);
-    }
-    sun.autoUpdate=true;
+    const effects=this.usesLens(scene);
+    r.toneMappingExposure=[.893,.868,1.124][scene.userData.timeOfDay||0];
+    this.finishes.prepare(scene,effects);
+    try{
+      if(effects){
+        this.lens??=new Lens(r,this.finishes);
+        const shutter=this.motionAvailable()&&!scene.userData.scoped?this.blur*1.5:0;
+        if(this.lens.draw(scene,camera,this.size.pw,this.size.ph,dt,this.preset===1||!!scene.userData.lobby,shutter))return;
+        // Some mobile GPUs advertise half float but reject a mixed MRT.
+        this.hasHDR=false;
+        this.lens.dispose();this.lens=null;
+        this.finishes.prepare(scene,false);
+      }
+      this.lens?.temporal.reset();
+      r.render(scene,camera);
+    }finally{sun.autoUpdate=true;}
   }
 }
 

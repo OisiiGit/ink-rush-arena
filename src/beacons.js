@@ -60,6 +60,7 @@ function jewelPool(scene){
   g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));g.computeVertexNormals();
   const m=new T.MeshStandardMaterial({roughness:.215,metalness:.58,emissive:'#46220c'});
   const jewels=new T.InstancedMesh(g,m,24),dummy=new T.Object3D(),color=new T.Color();
+  jewels.userData.poseKeys=[];
   const halo=new T.InstancedMesh(new T.TorusGeometry(.56,.022,6,44),
     new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.95}),24);
   for(const obj of [jewels,halo]){
@@ -76,6 +77,7 @@ function jewelPool(scene){
       dummy.position.set(a.x,a.y+.84+.106*Math.cos(phase*1.8),a.z);
       dummy.scale.setScalar(scale);
       dummy.rotation.set(.12*Math.sin(phase),phase,.12,'YXZ');
+      jewels.userData.poseKeys[n]=Math.round(a.x*1000)*65536+Math.round(a.z*1000);
       dummy.updateMatrix();jewels.setMatrixAt(n,dummy.matrix);jewels.setColorAt(n,color);
       dummy.rotation.set(.13*Math.cos(phase),phase*.6,.4,'YXZ');dummy.updateMatrix();
       halo.setMatrixAt(n,dummy.matrix);halo.setColorAt(n,color);n++;

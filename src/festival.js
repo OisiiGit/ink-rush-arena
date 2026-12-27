@@ -82,6 +82,7 @@ function yacht(Toys,paint){
 // Wood planks with dark, wet end grain, weathering and a worn safety line.
 function jetty(scene,Toys){
   const floor=new T.MeshStandardMaterial({roughness:.56});
+  floor.userData.mappedSurface=true;
   floor.onBeforeCompile=shader=>{
     shader.uniforms.timber={value:surfaces.timber};
     shader.uniforms.woodMicro={value:surfaces['timber-surface']};
@@ -115,9 +116,6 @@ function jetty(scene,Toys){
       #include <normal_fragment_maps>
       vec2 d=(grain.xy-.5)*mix(1.24,.51,wet);
       normal=normalize(normal+mat3(viewMatrix)*vec3(d.y,0.,d.x));
-    `).replace('#include <opaque_fragment>',`
-      #include <opaque_fragment>
-      gl_FragColor.a=1.-.87*wet*wet;
     `);
   };
   const deck=new T.Mesh(new T.PlaneGeometry(29,18),floor);

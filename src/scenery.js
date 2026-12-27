@@ -110,7 +110,9 @@ export function addCoast(scene,lobby) {
   const port=marina(scene,Toys,lobby);
   const mirror=shoreReflection(scene,water,lobby);
   const run=(time,renderer,camera,lite=false)=>{
-    sky.material.uniforms.clock.value=water.material.uniforms.clock.value=time;
+    const ocean=water.material.uniforms;
+    ocean.priorClock.value=ocean.clock.value;
+    sky.material.uniforms.clock.value=ocean.clock.value=time;
     port.tick(time);
     if(renderer)mirror(time,renderer,camera,lite);
   };
@@ -137,6 +139,7 @@ export function addCoast(scene,lobby) {
 export function lighting(scene,lobby) {
   const sun=new T.DirectionalLight();
   sun.castShadow=true;
+  scene.userData.keyLight=sun;
   const span=lobby?3.02:28;
   Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span,near:.12,far:lobby?30:140});
   const small=matchMedia('(pointer:coarse)').matches;
@@ -155,13 +158,13 @@ export function lighting(scene,lobby) {
     const p=night?new T.Vector3(-.83,1.18,.51):new T.Vector3(Math.sin(az),day?1.054:.23,-Math.cos(az));
     sun.position.copy(p.normalize().multiplyScalar(lobby?12:62));
     sun.color.set([0xfff3df,0xffb367,0xadcaff][index]);
-    sun.intensity=[3.04,2.82,lobby?2.16:1.48][index];
+    sun.intensity=[3.04,2.82,lobby?2.24:1.63][index];
     fill.color.set([0xc0d9ff,0xc3cbec,0x98baff][index]);
     fill.groundColor.set([0xd3bda1,0xe09b78,0xb396b8][index]);
-    fill.intensity=(scene.environment?.38:1.33)*(night?.61:1.);
+    fill.intensity=(scene.environment?.405:1.33)*(night?.96:1.);
     bounce.position.set(-3.9,4.4,6.9);
     bounce.color.set([0xfff9f5,0xe6f0ff,0xe2eaff][index]);
-    bounce.intensity=lobby?[.69,1.33,.83][index]:[.19,.72,.49][index];
+    bounce.intensity=lobby?[.69,1.33,.95][index]:[.19,.72,.74][index];
     rim.position.set(5.2,3.4,-6);
     rim.color.set(night?0x7dc8ff:0xcfdffc);
     rim.intensity=night?1.26:lobby?.50:day?.085:.26;

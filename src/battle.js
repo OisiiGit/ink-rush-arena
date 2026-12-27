@@ -22,7 +22,9 @@ export function warmup(display,index,id,size=2,mode=0) {
   try {
     setStage(index);
     area=new Pier(display,id,null,size,mode);
-    if(display.lens && (display.preset===1||!display.autoLite))r.setRenderTarget(display.lens.frame);
+    const temporal=display.usesLens(area.scene);
+    display.finishes.prepare(area.scene,temporal,true);
+    if(display.lens&&temporal)r.setRenderTarget(display.lens.frame);
     // compile() queues the jobs without waiting for GL completion. The
     // WebGL extension lets other frames render until we need these programs.
     r.compile(area.scene,area.camera);

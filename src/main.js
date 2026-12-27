@@ -35,7 +35,7 @@ function selectSong(id){
   save('song',preferredSong);
   sound.prepareMusic(nextSong());
 }
-let settings={mode:0,size:6,suit:0,stage:0,difficulty:1,gun:0,hat:0,sensitivity:1,graphics:0};
+let settings={mode:0,size:6,suit:0,stage:0,difficulty:1,gun:0,hat:0,sensitivity:1,graphics:0,blur:.65};
 let matchSettings={},loadout=[],outfits=[];
 let team=0, hostTeam=0, dialog='', lastFrame=0, session=0, gameModule;
 let runtimeFailure=false;
@@ -81,16 +81,31 @@ function syncSettings() {
   $('current-stage').textContent=COURTS[settings.stage];
   $('current-gun').textContent=weaponLabel(rule,GUNS[settings.gun].name);
   display.setGraphics(settings.graphics);
+  display.blur=settings.blur;
+  refreshShutter();
   showroom.setGun(weaponFor(rule,settings.gun));
   showroom.setHat(settings.hat);
   showroom.setSuit(settings.suit);
   showroom.setStage(settings.stage);
   prepareCourt();
 }
+function refreshShutter(){
+  const control=$('shutter');
+  if(!control)return;
+  control.disabled=!display.motionAvailable();
+  const value=control.disabled||!settings.blur?'OFF':Math.round(100*settings.blur)+'%';
+  control.setAttribute('aria-valuetext',value);
+  control.title=display.still.matches?'端末の視差効果を減らす設定が有効です':
+    !display.hasHDR?'この端末では使えません':control.disabled?'高画質で使えます':'0%でオフにできます';
+  $('shutter-read').textContent=value;
+}
 function controlFields(){
   return '<div class="control-fields"><div class="sensitivity"><label for="speed">視点の感度</label>'+
     '<input id="speed" type="range" min="40" max="200" step="5" value="'+Math.round(settings.sensitivity*100)+'">'+
     '<output for="speed" id="speed-read">'+Math.round(settings.sensitivity*100)+'%</output></div>'+
+    '<div class="sensitivity shutter"><label for="shutter">モーションブラー</label>'+
+    '<input id="shutter" type="range" min="0" max="100" step="5" value="'+Math.round(settings.blur*100)+'">'+
+    '<output for="shutter" id="shutter-read"></output></div>'+
     '<div class="sensitivity"><label for="music">BGM音量</label>'+
     '<input id="music" type="range" min="0" max="100" step="5" value="'+Math.round(sound.music*100)+'">'+
     '<output for="music" id="music-read">'+Math.round(sound.music*100)+'%</output></div>'+
@@ -99,6 +114,11 @@ function controlFields(){
     '<output for="sfx" id="sfx-read">'+Math.round(sound.sfx*100)+'%</output></div></div>';
 }
 function bindControls(){
+  refreshShutter();
+  $('shutter').oninput=e=>{
+    display.blur=settings.blur=Number(e.target.value)*.01;
+    save('blur',settings.blur);refreshShutter();
+  };
   $('sfx').oninput=e=>{
     sound.sfx=Number(e.target.value)*.01;
     $('sfx-read').textContent=e.target.value+'%';
@@ -359,13 +379,17 @@ function online(code='') {
     '<button class="chunky yellow" id="create">'+icon('friends')+'ルームを作る</button>'+
     '<hr class="line"><form id="entry"><label for="code">ルームコードで参加</label>'+
     '<div class="enter"><input id="code" maxlength="6" minlength="6" autocomplete="off" placeholder="英数字6文字" spellcheck="false" autocapitalize="characters" required>'+
-    '<button id="join" class="pill">参加する</button></div></form><p class="error" id="error" role="status"></p>');
+    '<button id="join" class="pill">参加する</button></div></form><p class="error" id="error" role="status"></p>'+networkNote());
   bindSizes();
   if($('room-picker'))$('room-picker').onclick=()=>modes(()=>online());
   $('code').value=code;
   $('entry').onsubmit=e=>{e.preventDefault();void connect($('code').value.trim().toUpperCase());};
   $('create').onclick=()=>connect();
   if(code) $('join').focus();
+}
+
+function networkNote(){
+  return '<p class="privacy">本名は使わないでください。表示名とゲームIDが相手の端末に残ります。直接接続では相手にIPアドレスが伝わる場合があります。マイクは初期オフです。</p>';
 }
 
 function matchmaking(random=true){
@@ -377,7 +401,7 @@ function matchmaking(random=true){
     (random?'':'<div class="match-plan">'+icon('pin')+'<span>'+COURTS[homeStage(settings.mode)]+'</span><span>'+
       weaponLabel(ruleFor(settings.mode),GUNS[settings.gun].name)+'</span></div>')+
     '<p>'+info+'</p><button id="find" class="chunky yellow">'+icon('globe')+'相手を探す</button>'+
-    '<p class="privacy">表示名とゲーム用IDを対戦相手に共有します。ボイスは初期オフ。チーム戦では味方、個人戦では通話をオンにした全員に届きます。</p>');
+    networkNote());
   bindName();
   bindSizes();
   $('random-queue').onclick=()=>matchmaking(true);
@@ -565,7 +589,11 @@ async function connect(code,quick=false,began=Date.now()) {
             }
           }
         }else if(packet.type==='left') {
-          if(!gameplay)publishRoster();
+          if(!gameplay){
+            loadout[from]=cards[from]=null;
+            outfits[from]=suits[from]=0;
+            publishRoster();
+          }
           else {
             voice?.drop(from);
             gameplay.drop(from);
@@ -1067,6 +1095,12 @@ function loop(now) {
   const dt=lastFrame?Math.max(0,(now-lastFrame)*.001):0;
   lastFrame=now;
   const play=!!gameplay&&!dialog&&!gameplay.over;
+  // A media-query notification may arrive before a renderer preset has
+  // settled. Keep this open panel in sync with the active render path.
+  if(dialog==='custom'||dialog==='pause'){
+    const shutter=$('shutter');
+    if(shutter&&shutter.disabled===display.motionAvailable())refreshShutter();
+  }
   const extra=gyro.poll(now,play);
   const localPad=gyro.sending?null:padReader.read();
   const pad=extra?.active?extra:localPad?.active?localPad:extra||localPad;
@@ -1104,6 +1138,9 @@ async function boot() {
     const v=Number(read(key,settings[key]));
     if(Number.isInteger(v)&&v>=0&&v<=2)settings[key]=v;
   }
+  const shutter=Number(read('blur',.65));
+  if(Number.isFinite(shutter))settings.blur=clamp(shutter,0,1);
+  display.still.addEventListener?.('change',refreshShutter);
   settings.mode=modeId(Number(read('mode',0)));
   const chosenStage=Number(read('stage',homeStage(settings.mode)));
   settings.stage=ARENAS[chosenStage]?chosenStage:homeStage(settings.mode);

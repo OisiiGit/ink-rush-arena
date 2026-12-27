@@ -1,4 +1,5 @@
 import * as T from '../vendor/three.module.js';
+import { authoredShader } from './finishes.js';
 import { CrowdDraw } from './parade.js';
 import { addCoast, lighting, Toys, marineCoat } from './scenery.js';
 import { WIDTH, LENGTH, COLS, ROWS, CELLS, covers, decks, elevation, surface, upperAt, road, PALETTE, hash, clamp, stage, light } from './court.js';
@@ -388,17 +389,23 @@ function props(scene,centre,splashes,surge) {
     shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
       #include <clipping_planes_fragment>
       float pattern=fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
-      // Look through the near part of an overhead span on the lower route.
-      // Leave the far lip visible so the player can read the exit.
-      vec3 deltaWorld=(playerView-vViewPosition)*mat3(viewMatrix);
-      float overhead=smoothstep(1.28,2.06,deltaWorld.y)*
-        (1.-smoothstep(1.67,4.35,vViewPosition.z-playerView.z));
-      if(overhead>pattern)discard;
-      if (vViewPosition.z < playerView.z - .2) {
-        vec2 offset = vViewPosition.xy * playerView.z / max(vViewPosition.z, .03) - playerView.xy;
-        float radius = length(offset * vec2(1.,.83));
-        float fade = (1.-smoothstep(.96,1.63,radius)) * smoothstep(.2,.54,playerView.z-vViewPosition.z);
-        if (fade > pattern) discard;
+      #ifdef TEMPORAL_CAMERA
+        pattern=fract(pattern+sampleFrame.w*.618034);
+      #endif
+      // Restrict the see-through window to the local silhouette. A ramp
+      // beside the player and the surface below their boots stay solid.
+      if(playerView.z>.03){
+        vec3 deltaWorld=(playerView-vViewPosition)*mat3(viewMatrix);
+        vec2 offset=vViewPosition.xy*playerView.z/max(vViewPosition.z,.03)-playerView.xy;
+        float behind=vViewPosition.z-playerView.z;
+        float nearSpan=(1.-smoothstep(1.18,1.87,abs(offset.x)))*
+          (1.-smoothstep(1.04,1.92,abs(offset.y)));
+        float overhead=smoothstep(1.18,1.68,deltaWorld.y)*
+          (1.-smoothstep(1.42,3.18,behind))*nearSpan;
+        float radius=length(offset*vec2(1.12,.76));
+        float fade=(1.-smoothstep(.66,.94,radius))*smoothstep(.13,.4,-behind)*
+          smoothstep(-.61,-.31,deltaWorld.y);
+        if(max(overhead,fade)>pattern)discard;
       }
     `);
   };
@@ -548,7 +555,7 @@ export class Pier {
         if(!node.isMesh||!node.material.isMeshStandardMaterial||faded.has(node.material))return;
         if(!this.foreground.has(node.material)){
           const copy=node.material.clone();
-          const surface=node.material.onBeforeCompile;
+          const surface=authoredShader(node.material);
           const key=node.material.customProgramCacheKey();
           copy.onBeforeCompile=(shader,renderer)=>{
             surface(shader,renderer);
@@ -577,6 +584,7 @@ export class Pier {
     this.bombs=new Bombs(this.scene,size,this.rule.solo?localId:-1,this.rule.bombs);
     this.beacons=new Beacons(this.scene,this.rule,localId);
     const liquid=new T.MeshStandardMaterial({roughness:.23});
+    liquid.userData.mappedSurface=true;
     liquid.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
         vec3 view=normalize(vViewPosition);
@@ -592,6 +600,7 @@ export class Pier {
     };
     this.drops=new T.InstancedMesh(new T.SphereGeometry(1,11,8),liquid,480+size*96);
     this.drops.frustumCulled=false;
+    this.drops.userData.poseKeys=[];
     this.drops.count=0;
     // Create the colour attribute before shader warmup, so the first shot
     // does not request a new instancing variant in the middle of a frame.
@@ -653,7 +662,9 @@ export class Pier {
   placeCamera(me, aim, dt, time) {
     const camera=this.camera;
     const x=me.x,z=me.z;
-    if(this.rule.sniper&&aim.scoped){
+    this.scene.userData.scoped=!!(this.rule.sniper&&aim.scoped);
+    this.scene.userData.cut=Number(this.scene.userData.scoped)+2*Number(me.dead>0);
+    if(this.scene.userData.scoped){
       // Aiming down sights uses the exact first-person simulation ray.
       const {yaw,pitch}=aim;
       camera.fov=this.baseFov*.37;
@@ -799,11 +810,13 @@ export class Pier {
     this.ripples.update(dt);
     this.splashes.update(dt);
     let n=0;
-    const droplet=(x,y,z,sx,sy,sz,team,yaw=0,pitch=0,foam=0)=>{
+    const keys=this.drops.userData.poseKeys;
+    const droplet=(key,x,y,z,sx,sy,sz,team,yaw=0,pitch=0,foam=0)=>{
       if(n>=this.drops.instanceMatrix.count)return;
       const m=this.matrix;
       m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.rotation.set(-pitch,yaw,0,'YXZ');m.updateMatrix();
       this.drops.setMatrixAt(n,m.matrix);
+      keys[n]=key;
       this.tint.set(PALETTE[team]);
       if(foam)this.tint.lerp(foamTint,foam);
       this.drops.setColorAt(n++,this.tint);
@@ -820,13 +833,13 @@ export class Pier {
         const yaw=Math.atan2(shot.vx,shot.vz);
         const pitch=Math.atan2(shot.vy,Math.hypot(shot.vx,shot.vz));
         const length=shot.gun===2?.50:shot.gun===1?.183:.30;
-        droplet(x,y,z,.123,.127,length,viewTeam(match.players[shot.owner],this.localId),yaw,pitch);
+        droplet(shot.id*3,x,y,z,.123,.127,length,viewTeam(match.players[shot.owner],this.localId),yaw,pitch);
         if(grip<.56){
           const tail=(1-grip)*length/Math.max(.1,Math.hypot(shot.vx,shot.vy,shot.vz));
           for(let j=1;j<=2;j++) {
             const d=(.56+j*.67)*tail;
             const r=j===1?.072:.036;
-            droplet(x-shot.vx*d,y-shot.vy*d,z-shot.vz*d,r,r,length*(j===1?.72:.36),
+            droplet(shot.id*3+j,x-shot.vx*d,y-shot.vy*d,z-shot.vz*d,r,r,length*(j===1?.72:.36),
               viewTeam(match.players[shot.owner],this.localId),yaw,pitch,j===1?.07:.39);
           }
         }
@@ -838,9 +851,9 @@ export class Pier {
       p.dy-=dt*15;p.x+=p.dx*dt;p.y+=p.dy*dt;p.z+=p.dz*dt;
       const r=p.r*p.life/p.max;
       const tall=Math.min(.91,Math.abs(p.dy)*.16);
-      droplet(p.x,p.y,p.z,r,r*(1.05+tall),r,p.team,0,0,i%6===1?.38:0);
+      droplet(p,p.x,p.y,p.z,r,r*(1.05+tall),r,p.team,0,0,i%6===1?.38:0);
     }
-    this.drops.count=n;
+    this.drops.count=keys.length=n;
     this.drops.instanceMatrix.needsUpdate=true;
     if(this.drops.instanceColor)this.drops.instanceColor.needsUpdate=true;
     this.display.draw(this.scene,this.camera);

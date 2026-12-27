@@ -124,7 +124,9 @@
 }
 @media(max-height:465px) and (orientation:landscape) {
   #panel .prefs .vista { height:41px; }
-  #modal[data-view=custom] #panel { padding-block:9px; gap:4px 12px; }
+  #modal[data-view=custom] { max-height:calc(100dvh - 12px); }
+  #modal[data-view=custom] #panel { padding-block:7px; gap:3px 12px; }
+  #modal[data-view=custom] #panel .sensitivity { min-height:24px; }
   #panel #stage-strip button { padding-bottom:2px; }
   #panel #stage-strip .vista { margin-bottom:2px; }
   #panel #stage-strip .recommended { font-size:8px; padding:1px 4px; }
