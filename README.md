@@ -178,8 +178,9 @@ node local-server.mjs --host 0.0.0.0 --port 4173
 
 ## 制作・テスト
 
-- [編集用のBlenderファイル](models/Mochi.blend)と[生成スクリプト](models/build_mochi.py)を同梱しています。モデルを再生成する場合は下のBlenderコマンドを使います。モチのパーツが重なる部分の陰影を頂点カラーに焼き込み、`Mochi.blend` と `public/assets/mochi.glb`、`public/assets/nozzles.glb` を更新します。
-- [きせかえ用のBlenderファイル](models/MochiHats.blend)と[小物の生成スクリプト](models/build_hats.py)も含まれます。服は [MochiOutfits.blend](models/MochiOutfits.blend) と [生成スクリプト](models/build_outfits.py) を用意しました。
+- 編集用の `.blend` は各自のPCで生成します。制作環境のフォルダー情報を含むことがあるため、公開するのは生成スクリプトとゲーム用の書き出しデータです。
+- [モチ本体](models/build_mochi.py) のスクリプトは、陰影を頂点カラーに焼き込んだ `public/assets/mochi.glb`、`public/assets/nozzles.glb` と編集用の `models/Mochi.blend` を生成します。
+- [帽子](models/build_hats.py) と [服](models/build_outfits.py) のスクリプトで、同じように `models/MochiHats.blend` と `models/MochiOutfits.blend` を作成できます。
 - [遠距離用モデル](models/build_lod.py) はモチ本体の書き出し後に生成します。[モードアイコン](models/build_badges.py) は12個を1枚にまとめた透過WebPです。港町の再描画は [ASSETS.md](ASSETS.md) をご覧ください。
 - 対戦ロジックのテストは `node --test` で実行できます。公開する静的ファイルは `public/` にまとまっています。GitHub Pagesは `gh-pages` ブランチのルートから配信します。
 
