@@ -10,11 +10,12 @@ export function permitted(list,quick,from,to){
 }
 
 function validSignal(p){
-  if(!Number.isInteger(p.sid)||!Number.isInteger(p.to))return false;
+  if(!p||!Number.isSafeInteger(p.sid)||p.sid<0||p.sid>0xffffffff||!Number.isInteger(p.to))return false;
+  if(p.op!=='hello'&&p.op!=='bye'&&(!Number.isSafeInteger(p.reply)||p.reply<0||p.reply>0xffffffff))return false;
   if(['hello','ready','bye'].includes(p.op))return true;
   if(p.op==='offer'||p.op==='answer'){
     return typeof p.sdp==='string'&&p.sdp.length<14000&&
-      /^m=audio /m.test(p.sdp)&&!/^m=(?!audio )/m.test(p.sdp);
+      (p.sdp.match(/^m=/gm)||[]).length===1&&/^m=audio /m.test(p.sdp);
   }
   if(p.op==='ice')return typeof p.ice?.candidate==='string'&&p.ice.candidate.length<1600&&
     Number.isInteger(p.ice.sdpMLineIndex)&&p.ice.sdpMLineIndex===0&&
@@ -66,7 +67,19 @@ export class Voice {
     const from=room.host?transportSeat:packet.from,to=packet.to;
     if(!this.allowed(from,to))return;
     if(room.host&&to!==0){
-      if(room.members.includes(to)&&room.members.includes(from))room.send({...packet,from},to);
+      // Relay the small allowlisted signalling envelope, never arbitrary fields
+      // or an identity supplied by the remote browser.
+      if(room.members.includes(to)&&room.members.includes(from)){
+        const {op,sid,reply}=packet;
+        const signal={type:'voice',op,sid,to,from};
+        if(reply!==undefined&&op!=='hello'&&op!=='bye')signal.reply=reply;
+        if(op==='answer'||op==='offer')signal.sdp=packet.sdp;
+        if(op==='ice'){
+          const {candidate,sdpMid,sdpMLineIndex}=packet.ice;
+          signal.ice={candidate,sdpMid,sdpMLineIndex};
+        }
+        room.send(signal,to);
+      }
       return;
     }
     if(to!==this.seat||this.mode==='off')return;

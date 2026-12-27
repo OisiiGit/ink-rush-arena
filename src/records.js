@@ -1,6 +1,6 @@
 import { playerName } from './squads.js';
-import { personal, ruleFor, outcome, modeId, metricLabel, sizeLabel, metric } from './rules.js';
-import { COURTS } from './court.js';
+import { MODES, personal, ruleFor, outcome, modeId, metricLabel, sizeLabel, metric } from './rules.js';
+import { COURTS, ROUND_TIME } from './court.js';
 
 const boardKey='soda:records-1',profileKey='soda:profile-1';
 const alpha='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -24,6 +24,43 @@ function newCard(){
   return {id:Array.from(r.slice(2),v=>alpha[v%32]).join(''),name:nickname(name)};
 }
 
+// Share a fresh pseudonym per room, never the browser's local ranking ID.
+// Identity is portable only within that room and its rematches.
+export function publicCard(profile,temporary=false){
+  const card=newCard();
+  return {id:card.id,name:temporary?card.name:nickname(profile?.name)||card.name};
+}
+
+// Names are optional. Keep missing, duplicate and departed slots empty.
+// A host roster cannot replace the identity selected on this device.
+export function rosterCards(room,list,own){
+  const seen=new Set([own.id]);
+  return Array.from({length:room.capacity},(_,i)=>{
+    if(i===room.seat)return own;
+    if(!room.members.includes(i))return null;
+    const card=cleanCard(list?.[i]);
+    if(!card||seen.has(card.id))return null;
+    seen.add(card.id);
+    return card;
+  });
+}
+
+// A final score is provisional until the device has seen a real round.
+// This catches gross inconsistencies. There is no trusted ranking server.
+export function plausibleResult(match,elapsed){
+  if(!match.online)return true;
+  if(!match.finished||!Number.isFinite(elapsed)||elapsed<(ROUND_TIME-3)*1000)return false;
+  const falls=1+Math.floor(ROUND_TIME/2.45);
+  let ko=0,down=0;
+  for(const p of match.players){
+    if(![p.tags,p.deaths,p.objective,p.points].every(v=>Number.isSafeInteger(v)&&v>=0&&v<1_000_000)||
+        p.deaths>falls||p.tags>falls*(match.players.length-1)||
+        p.respawnSerial>p.deaths||p.respawnSerial+1<p.deaths)return false;
+    ko+=p.tags;down+=p.deaths;
+  }
+  return ko===down;
+}
+
 const order=(a,b)=>(b.score??b.points)-(a.score??a.points)||
   (ruleFor(a.mode).solo?0:b.tags-a.tags||a.deaths-b.deaths);
 export function standings(rows){
@@ -35,7 +72,8 @@ export function standings(rows){
 }
 const valid=r=>r&&[r.points,r.tags,r.deaths].every(v=>Number.isSafeInteger(v)&&v>=0&&v<1000000)&&
   (r.mode===undefined||modeId(r.mode)===r.mode)&&(r.score===undefined||Number.isSafeInteger(r.score)&&r.score>=0)&&[0,1].includes(r.team)&&typeof r.name==='string'&&r.name.length<=12&&COURTS[r.stage]!==undefined;
-const items=data=>Array.isArray(data)?data.filter(valid):[];
+const items=data=>Array.isArray(data)?data.slice(0,1200).filter(r=>valid(r)&&
+  (r.code===undefined||typeof r.code==='string'&&r.code.length<=8)&&Number.isInteger(r.stage)):[];
 
 export class Records {
   constructor(){
@@ -53,7 +91,17 @@ export class Records {
     this.saved=write(profileKey,this.profile);
     return true;
   }
-  finish(match,id){
+  clear(){
+    this.latest=[];this.rivals=[];this.personal=[];
+    this.profile=newCard();
+    try{
+      for(const key of [boardKey,profileKey])localStorage.removeItem(key);
+      for(const rule of MODES)for(const type of ['solo','multi'])localStorage.removeItem('soda:'+type+'-record-'+rule.key);
+      this.saved=write(profileKey,this.profile);
+      return true;
+    }catch{this.saved=false;return false;}
+  }
+  finish(match,id,saveResult=true){
     const me=match.players[id],mode=match.mode;
     const online=match.online;
     const state=outcome(match,me);
@@ -65,6 +113,7 @@ export class Records {
         me:p.id===id,bot:p.bot,team:p.team,tags:p.tags,deaths:p.deaths,points:p.points,
         stage,result,date,online,size:match.teamSize,player:p.id,mode,score:personal(match,p),state:outcome(match,p)};
     }));
+    if(!saveResult)return board;
     const own=board.find(row=>row.player===me.id);
     this.latest=board;
     const same=row=>modeId(row.mode)===mode;
@@ -72,7 +121,7 @@ export class Records {
     if(online){
       const best=new Map(this.rivals.filter(same).map(row=>[row.code,row]));
       for(const row of board){
-        if(!row.code||row.bot)continue;
+        if(!row.code||row.bot||(!row.me&&row.code===this.profile.id))continue;
         const old=best.get(row.code);
         if(!old||order(row,old)<0)best.set(row.code,row);
       }

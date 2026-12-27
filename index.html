@@ -2,6 +2,8 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-qV1THPdo/kqs62GTQlGubsGyVmaFaPCLsuBlNV2GRqE='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; base-uri 'none'; object-src 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#10242e">
   <title>SODA SPLASH! | ソーダスプラッシュ！</title>
@@ -11,10 +13,14 @@
   <meta property="og:type" content="website">
   <meta property="og:locale" content="ja_JP">
   <meta property="og:url" content="https://oisiigit.github.io/ink-rush-arena/">
-  <meta property="og:image" content="https://oisiigit.github.io/ink-rush-arena/assets/share.jpg?v=prism1">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
+  <meta property="og:image" content="https://oisiigit.github.io/ink-rush-arena/assets/share.jpg?v=harbor1">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="夜のアスター湾で、ミント色とピーチ色の猫耳ロボットがソーダを撃ちながら走る様子">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://oisiigit.github.io/ink-rush-arena/assets/share.jpg?v=harbor1">
+  <meta name="twitter:image:alt" content="ソーダスプラッシュ！　夜の港を駆け抜ける2体のモチ">
   <link rel="icon" href="./assets/mark.svg">
   <link rel="apple-touch-icon" href="./assets/icon.png">
   <link rel="preload" href="./assets/nunito.ttf" as="font" type="font/ttf" crossorigin>
@@ -22,34 +28,34 @@
   <link rel="preload" href="./assets/nozzles.glb?v=prism1" as="fetch" crossorigin>
   <link rel="preload" href="./assets/outfits.glb" as="fetch" crossorigin>
   <link rel="preload" href="./assets/hats.glb" as="fetch" crossorigin>
-  <link rel="stylesheet" href="./soda.css?v=prism1">
-  <link rel="stylesheet" href="./arena.css?v=prism1">
-  <link rel="stylesheet" href="./club.css?v=prism1">
+  <link rel="stylesheet" href="./soda.css?v=harbor1">
+  <link rel="stylesheet" href="./arena.css?v=harbor1">
+  <link rel="stylesheet" href="./club.css?v=harbor1">
   <link rel="stylesheet" href="./modes.css?v=aster4">
   <link rel="stylesheet" href="./gyro.css?v=aster5">
-  <link rel="stylesheet" href="./venues.css?v=prism1">
+  <link rel="stylesheet" href="./venues.css?v=harbor1">
   <script type="importmap">
   {
     "imports": {
       "./vendor/three.module.js": "./vendor/three.module.js?v=prism1",
-      "./src/battle.js": "./src/battle.js?v=prism1",
+      "./src/battle.js": "./src/battle.js?v=harbor1",
       "./src/hud.js": "./src/hud.js?v=bay1",
       "./src/brand.js": "./src/brand.js?v=aster4",
-      "./src/studio.js": "./src/studio.js?v=prism1",
+      "./src/studio.js": "./src/studio.js?v=harbor1",
       "./src/podium.js": "./src/podium.js?v=aster4",
-      "./src/scenery.js": "./src/scenery.js?v=prism1",
-      "./src/toy.js": "./src/toy.js?v=prism1",
-      "./src/pier.js": "./src/pier.js?v=prism1",
-      "./src/horizon.js": "./src/horizon.js?v=prism1",
+      "./src/scenery.js": "./src/scenery.js?v=harbor1",
+      "./src/toy.js": "./src/toy.js?v=harbor1",
+      "./src/pier.js": "./src/pier.js?v=harbor1",
+      "./src/horizon.js": "./src/horizon.js?v=harbor1",
       "./src/dockyard.js": "./src/dockyard.js?v=quay1",
       "./src/lagoon.js": "./src/lagoon.js?v=lift1",
-      "./src/lens.js": "./src/lens.js?v=prism1",
-      "./src/radiance.js": "./src/radiance.js?v=prism1",
+      "./src/lens.js": "./src/lens.js?v=harbor1",
+      "./src/radiance.js": "./src/radiance.js?v=harbor1",
       "./src/waves.js": "./src/waves.js?v=quay1",
-      "./src/ink.js": "./src/ink.js?v=prism1",
-      "./src/splashes.js": "./src/splashes.js?v=prism1",
+      "./src/ink.js": "./src/ink.js?v=harbor1",
+      "./src/splashes.js": "./src/splashes.js?v=harbor1",
       "./src/stickers.js": "./src/stickers.js?v=bay1",
-      "./src/festival.js": "./src/festival.js?v=prism1",
+      "./src/festival.js": "./src/festival.js?v=harbor1",
       "./src/controller.js": "./src/controller.js?v=aster4",
       "./src/court.js": "./src/court.js?v=bay1",
       "./src/effects.js": "./src/effects.js?v=bay1",
@@ -57,45 +63,47 @@
       "./src/match.js": "./src/match.js?v=bay1",
       "./src/paint.js": "./src/paint.js?v=aster4",
       "./src/bots.js": "./src/bots.js?v=bay1",
-      "./src/sync.js": "./src/sync.js?v=aster4",
+      "./src/sync.js": "./src/sync.js?v=harbor1",
       "./src/flight.js": "./src/flight.js?v=lift1",
       "./src/bombs.js": "./src/bombs.js?v=aster4",
       "./src/foam.js": "./src/foam.js?v=lift1",
-      "./src/room.js": "./src/room.js?v=bay2",
+      "./src/room.js": "./src/room.js?v=harbor1",
       "./src/viaduct.js": "./src/viaduct.js?v=bay1",
       "./src/wake.js": "./src/wake.js?v=aster4",
       "./src/squads.js": "./src/squads.js?v=bay1",
       "./src/surge.js": "./src/surge.js?v=bay1",
       "./src/wardrobe.js": "./src/wardrobe.js?v=bay1",
-      "./src/records.js": "./src/records.js?v=aster4",
+      "./src/records.js": "./src/records.js?v=harbor1",
       "./src/pad.js": "./src/pad.js?v=aster4",
-      "./src/voice.js": "./src/voice.js?v=aster4",
-      "./src/beacons.js": "./src/beacons.js?v=prism1",
+      "./src/voice.js": "./src/voice.js?v=harbor1",
+      "./src/beacons.js": "./src/beacons.js?v=harbor1",
       "./src/goals.js": "./src/goals.js?v=bay2",
       "./src/rule-menu.js": "./src/rule-menu.js?v=aster4",
       "./src/rules.js": "./src/rules.js?v=aster4",
       "./src/sniper.js": "./src/sniper.js?v=aster4",
       "./src/hudscore.js": "./src/hudscore.js?v=aster4",
-      "./src/gyro.js": "./src/gyro.js?v=aster4",
+      "./src/gyro.js": "./src/gyro.js?v=harbor1",
       "./src/motion.js": "./src/motion.js?v=aster4",
-      "./src/motion-link.js": "./src/motion-link.js?v=aster4",
+      "./src/motion-link.js": "./src/motion-link.js?v=harbor1",
       "./src/switch-input.js": "./src/switch-input.js?v=aster4",
       "./src/gestures.js": "./src/gestures.js?v=aster4",
-      "./src/parade.js": "./src/parade.js?v=prism1",
+      "./src/parade.js": "./src/parade.js?v=harbor1",
       "./src/waterbus.js": "./src/waterbus.js?v=aster4",
       "./src/playlist.js": "./src/playlist.js?v=bay1",
       "./src/venues.js": "./src/venues.js?v=bay2",
-      "./src/venue-menu.js": "./src/venue-menu.js?v=bay2",
+      "./src/venue-menu.js": "./src/venue-menu.js?v=harbor1",
       "./src/landmarks.js": "./src/landmarks.js?v=bay1",
       "./src/queue.js": "./src/queue.js?v=bay1",
       "./src/fizz.js": "./src/fizz.js?v=bay1",
-      "./src/temporal.js": "./src/temporal.js?v=prism1",
-      "./src/post.js": "./src/post.js?v=prism1",
-      "./src/finishes.js": "./src/finishes.js?v=prism1"
+      "./src/temporal.js": "./src/temporal.js?v=harbor1",
+      "./src/post.js": "./src/post.js?v=harbor1",
+      "./src/finishes.js": "./src/finishes.js?v=harbor1",
+      "./src/private-links.js": "./src/private-links.js?v=harbor1",
+      "./src/wire.js": "./src/wire.js?v=harbor1"
     }
   }
   </script>
-  <script type="module" src="./src/main.js?v=prism1"></script>
+  <script type="module" src="./src/main.js?v=harbor1"></script>
 </head>
 <body>
   <canvas id="world" aria-label="アスター湾の3Dアリーナ"></canvas>

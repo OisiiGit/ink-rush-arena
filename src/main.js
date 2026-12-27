@@ -8,7 +8,8 @@ import { StandardPad,navigatePad } from './pad.js';
 import { protectControls } from './gestures.js';
 import { HATS,hatId,hatList,OUTFITS,suitId } from './wardrobe.js';
 import { Voice } from './voice.js';
-import { Records, cleanCard, drawRecordList } from './records.js';
+import { Records, cleanCard, drawRecordList, publicCard, rosterCards, plausibleResult } from './records.js';
+import { invitation,takeInvite } from './private-links.js';
 import { homeStage,stageId,ARENAS } from './venues.js';
 import { rotation,SONGS,songId } from './playlist.js';
 import { gallery,bindGallery,musicOptions,bindMusic,stopPreview,queueOptions,queueBanner,queuePreview } from './venue-menu.js';
@@ -40,8 +41,9 @@ let matchSettings={},loadout=[],outfits=[];
 let team=0, hostTeam=0, dialog='', lastFrame=0, session=0, gameModule;
 let runtimeFailure=false;
 let previousHomeTime=0;
-const initial = new URL(location.href);
-const invite = initial.searchParams.get('room')?.trim().toUpperCase();
+const invite=takeInvite();
+let maskName=read('temporary','0')==='1';
+let beganRound=0;
 function read(key, fallback) {
   try { return localStorage.getItem('soda:'+key) ?? fallback; } catch { return fallback; }
 }
@@ -169,21 +171,48 @@ function dressUp(){
   $('wear').onclick=dismiss;
 }
 
-function nameField(){
+function nameField(network=false){
   return '<div class="player-alias"><label for="alias">表示名</label>'+
-    '<input id="alias" autocomplete="off" maxlength="6" placeholder="6文字まで" spellcheck="false">'+
-    '<small>#'+records.profile.id.slice(-4)+'</small></div>';
+    '<input id="alias" name="soda-nick" autocomplete="off" maxlength="6" placeholder="6文字まで" spellcheck="false">'+
+    (network?'<button type="button" id="temporary" title="入室するたびに別のニックネームを使います">一時名</button>':
+      '<button type="button" id="forget" aria-label="名前と戦績を消去する">記録の消去</button>')+'</div>';
 }
 function bindName(){
-  $('alias').value=records.profile.name;
-  $('alias').onchange=()=>{
-    records.rename($('alias').value);
-    $('alias').value=records.profile.name;
+  const field=$('alias'),temporary=$('temporary');
+  function refresh(){
+    const hidden=!!temporary&&maskName;
+    field.readOnly=hidden;
+    field.value=hidden?'おまかせ':records.profile.name;
+    if(temporary){
+      temporary.setAttribute('aria-pressed',String(hidden));
+      temporary.textContent=hidden?'一時名 ON':'一時名 OFF';
+    }
+  }
+  if(temporary)temporary.onclick=()=>{maskName=!maskName;save('temporary',+maskName);refresh();};
+  refresh();
+  field.onchange=()=>{
+    if(field.readOnly)return;
+    records.rename(field.value);
+    field.value=records.profile.name;
     for(const name of panel.querySelectorAll('.ranking-row.local strong:first-of-type')){
       if(name.firstChild)name.firstChild.textContent=records.profile.name;
     }
   };
-  $('alias').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)$('alias').blur();};
+  field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)field.blur();};
+}
+
+function eraseMenu(){
+  show('erase','名前と戦績の消去',
+    '<p>このブラウザーの表示名、ゲームID、ランキングと自己ベストを消去し、新しい名前を作ります。元には戻せません。</p>'+
+    '<p class="privacy">衣装や操作設定はそのままです。対戦相手の端末に残った記録は消せません。</p>'+
+    '<div class="actions"><button class="pill" id="erase-back">キャンセル</button>'+
+    '<button class="pill" id="erase-now">消去する</button></div>');
+  $('erase-back').onclick=rankings;
+  $('erase-now').onclick=()=>{
+    if(records.clear())rankings();
+    else message('端末の保存領域を変更できませんでした。ブラウザーのサイトデータを確認してください。');
+  };
+  $('erase-back').focus();
 }
 function rankings(){
   const tabs=[['latest','直近の試合'],['rivals','対戦した人'],['personal','自己記録']];
@@ -193,6 +222,7 @@ function rankings(){
     '<p id="board-intro"></p></div><div class="rank-list" id="board" tabindex="0"></div>'+
     '<p class="privacy" id="board-notes"></p>');
   bindName();
+  $('forget').onclick=eraseMenu;
   let page;
   const select=tab=>{
     page=tab;
@@ -203,7 +233,7 @@ function rankings(){
     const rule=ruleFor(mode);
     $('board-intro').textContent=latest?(last?rule.short+'　'+COURTS[last.stage]+'　'+
       sizeLabel(last.size,mode)+(rule.solo?'':'　'+(last.result===2?'引き分け':NAMES[last.result]+'の勝ち')):'直近の試合の全員の順位'):
-      tab==='personal'?'直近30試合の自分の記録':'一緒に遊んだ人の最高記録（上位100人）';
+      tab==='personal'?'直近30試合の自分の記録':'ルームごとの最高記録（上位100件）';
     $('board-notes').textContent=metricLabel(rule)+'で順位を決めます。'+
       (rule.solo?'同点なら同じ順位です。':'同点ならKOが多く、ダウンが少ない順です。')+
       (records.saved?'記録はこのブラウザーに保存されます。':'保存できないため、このページを開いている間のみ表示します。');
@@ -299,12 +329,6 @@ function hide() {
   dialog='';
   if (modal.open) modal.close();
 }
-function clearLink() {
-  const url = new URL(location.href);
-  if (!url.searchParams.has('room')) return;
-  url.searchParams.delete('room');
-  history.replaceState(null,'',url);
-}
 function leave() {
   session++;
   stopSearch();
@@ -319,7 +343,6 @@ function leave() {
   $('game').hidden=true;
   home.hidden=false;
   document.body.classList.remove('playing');
-  clearLink();
   prepareCourt();
   showroom.resize();
   previousHomeTime=0;
@@ -373,23 +396,24 @@ function instructions() {
 
 function online(code='') {
   show('online','友だちと対戦',
-    (code?'<p>招待が届いています。下の「参加する」で入室！</p>':
+    (code?'<p>招待が届いています。表示名を確認して「参加する」で入室！</p>':
       '<p>2〜'+MAX_PLAYERS+'人で対戦。空いた枠はボットが埋めます。</p>')+
-    (code?'':'<button class="rule-switch" id="room-picker">'+chooserButton(settings.mode)+'</button>'+sizes(true))+
+    nameField(true)+(code?'':'<button class="rule-switch" id="room-picker">'+chooserButton(settings.mode)+'</button>'+sizes(true))+
     '<button class="chunky yellow" id="create">'+icon('friends')+'ルームを作る</button>'+
     '<hr class="line"><form id="entry"><label for="code">ルームコードで参加</label>'+
     '<div class="enter"><input id="code" maxlength="6" minlength="6" autocomplete="off" placeholder="英数字6文字" spellcheck="false" autocapitalize="characters" required>'+
     '<button id="join" class="pill">参加する</button></div></form><p class="error" id="error" role="status"></p>'+networkNote());
-  bindSizes();
+  bindName();bindSizes();
   if($('room-picker'))$('room-picker').onclick=()=>modes(()=>online());
   $('code').value=code;
   $('entry').onsubmit=e=>{e.preventDefault();void connect($('code').value.trim().toUpperCase());};
+  $('create').hidden=!!code;
   $('create').onclick=()=>connect();
   if(code) $('join').focus();
 }
 
 function networkNote(){
-  return '<p class="privacy">本名は使わないでください。表示名とゲームIDが相手の端末に残ります。直接接続では相手にIPアドレスが伝わる場合があります。マイクは初期オフです。</p>';
+  return '<p class="privacy">本名は避けてね。名前と戦績は相手の端末に残り、接続先にIPアドレスが伝わる場合があります。マイクは初期オフ。<a href="./privacy.html" target="_blank" rel="noreferrer noopener">通信と記録</a></p>';
 }
 
 function matchmaking(random=true){
@@ -397,7 +421,7 @@ function matchmaking(random=true){
   const select=random?queueBanner():'<button id="match-picker" class="rule-switch">'+chooserButton(settings.mode)+'</button>';
   const info=random?'2人で始めると、BOTが2人加わって4人戦になります。':
     '同じモードと人数を選んだ人を探します。空き枠にはボットが入ります。';
-  show('match','オンライン対戦',nameField()+queueOptions(random)+select+(random?'<div class="queue-stats"><div><strong>4〜12人</strong>対戦人数</div><div><strong>2人</strong>開始に必要</div><div><strong>3分</strong>最長待機</div></div>':sizes(true))+
+  show('match','オンライン対戦',nameField(true)+queueOptions(random)+select+(random?'<div class="queue-stats"><div><strong>4〜12人</strong>対戦人数</div><div><strong>2人</strong>開始に必要</div><div><strong>3分</strong>最長待機</div></div>':sizes(true))+
     (random?'':'<div class="match-plan">'+icon('pin')+'<span>'+COURTS[homeStage(settings.mode)]+'</span><span>'+
       weaponLabel(ruleFor(settings.mode),GUNS[settings.gun].name)+'</span></div>')+
     '<p>'+info+'</p><button id="find" class="chunky yellow">'+icon('globe')+'相手を探す</button>'+
@@ -549,7 +573,8 @@ async function connect(code,quick=false,began=Date.now()) {
     suits=Array(room.capacity).fill(0);
     cards=Array(room.capacity).fill(null);
     suits[room.seat]=settings.suit;
-    cards[room.seat]=records.profile;
+    const identity=publicCard(records.profile,maskName);
+    cards[room.seat]=identity;
     loadout[room.seat]=settings.gun;
     outfits[room.seat]=settings.hat;
     matchSettings={mode:room.mode,stage:quick?homeStage(room.mode):settings.stage,
@@ -579,7 +604,8 @@ async function connect(code,quick=false,began=Date.now()) {
           outfits[from]=hatId(packet.hat);
           suits[from]=suitId(packet.suit);
           const previous=cards[from];
-          cards[from]=cleanCard(packet.card);
+          const card=cleanCard(packet.card);
+          if(card&&!previous&&!cards.some(c=>c?.id===card.id))cards[from]=card;
           if(quick)syncSearch();
           else {
             if($('start-room'))$('start-room').disabled=!opened.members.every(seat=>Number.isInteger(loadout[seat]));
@@ -589,11 +615,9 @@ async function connect(code,quick=false,began=Date.now()) {
             }
           }
         }else if(packet.type==='left') {
-          if(!gameplay){
-            loadout[from]=cards[from]=null;
-            outfits[from]=suits[from]=0;
-            publishRoster();
-          }
+          loadout[from]=cards[from]=null;
+          outfits[from]=suits[from]=0;
+          if(!gameplay)publishRoster();
           else {
             voice?.drop(from);
             gameplay.drop(from);
@@ -612,7 +636,7 @@ async function connect(code,quick=false,began=Date.now()) {
         if(Array.isArray(packet.guns))loadout=seats(opened.capacity).map(i=>[1,2].includes(packet.guns[i])?packet.guns[i]:0);
         outfits=hatList(packet.hats,opened.capacity);
         suits=seats(opened.capacity).map(i=>suitId(packet.suits?.[i]));
-        cards=seats(opened.capacity).map(i=>cleanCard(packet.cards?.[i]));
+        cards=rosterCards(opened,packet.cards,identity);
         if(packet.type==='start')startBattle();
         else if(quick){
           startAt=packet.wait>0?Date.now()+clamp(packet.wait,0,JOIN_DELAY):0;
@@ -624,7 +648,7 @@ async function connect(code,quick=false,began=Date.now()) {
       }else if(packet.type==='drop'){voice?.drop(packet.seat);gameplay?.drop(packet.seat);}
       else gameplay?.accept(packet,from);
     });
-    if(!opened.host)opened.send({type:'gear',gun:settings.gun,hat:settings.hat,suit:settings.suit,card:records.profile});
+    if(!opened.host)opened.send({type:'gear',gun:settings.gun,hat:settings.hat,suit:settings.suit,card:identity});
   } catch(e) {
     if(current!==session)return;
     if(quick){leave();message(e.message);return;}
@@ -742,7 +766,7 @@ function waiting() {
     save('gun',settings.gun);save('hat',settings.hat);save('suit',settings.suit);
     syncSettings();
     if(room.host){loadout[0]=settings.gun;outfits[0]=settings.hat;suits[0]=settings.suit;}
-    else room.send({type:'gear',gun:settings.gun,hat:settings.hat,suit:settings.suit,card:records.profile});
+    else room.send({type:'gear',gun:settings.gun,hat:settings.hat,suit:settings.suit,card:cards[room.seat]});
   };
   $('room-status').textContent=rule.solo?'自分以外は全員が敵です。'+status:mySide?'あなたは'+mySide+'チームです。'+status:'チームを確認しています…';
   $('leave').onclick=leave;
@@ -754,14 +778,8 @@ function waiting() {
     startBattle();
   };
 }
-function inviteURL() {
-  const url = new URL(location.href);
-  url.search='';url.hash='';
-  url.searchParams.set('room',room.code);
-  if (room.lanHost && ['127.0.0.1','localhost'].includes(url.hostname)) {
-    url.hostname=room.lanHost;
-  }
-  return url;
+function inviteURL(){
+  return invitation(location.href,room.code,room.lanHost);
 }
 async function scanRoom(){
   const url=inviteURL(),current=room;
@@ -925,12 +943,13 @@ function results(match, playerId) {
   sound.play(won?'win':'lose');
   const quick=room?.quick;
   const canRepeat=!room||room.host||quick;
-  const table=records.finish(match,playerId);
+  const keep=plausibleResult(match,performance.now()-beganRound);
+  const table=records.finish(match,playerId,keep);
   const place=table.find(row=>row.player===playerId).position;
   const ranking=new Map(table.map(row=>[row.player,row.position]));
   const bestKey=(room?'multi':'solo')+'-record-'+rule.key;
   const best=Number(read(bestKey,0))||0,myscore=personal(match,me);
-  const high=myscore>best;
+  const high=keep&&myscore>best;
   if(high)save(bestKey,myscore);
   const expanded=match.teamSize>2;
   const sorted=table.map(row=>match.players[row.player]);
@@ -959,7 +978,7 @@ function results(match, playerId) {
     '<div class="result-row'+(a.length>4||b.length>4?' close-score':'')+'"><strong>'+(rule.solo?'自分':'ミント')+' '+a+unit+'</strong><strong>'+b+unit+' '+(rule.solo?'首位':'ピーチ')+'</strong></div>'+
     '<div class="result-bar"><i style="width:'+pct(left)+'%"></i><i style="width:'+pct(right)+'%"></i></div>'+
     '<div class="stats'+(expanded?' squads':'')+'"><canvas id="result-map" width="180" height="252" aria-label="最終マップ"></canvas>'+
-    cards+'</div><div class="best-line"><div class="best">'+rule.short+'　'+place+'位 / '+match.players.length+'人　'+(high?'★ 新記録':'ベスト')+' '+metric(Math.max(best,myscore),rule.goal)+'</div>'+
+    cards+'</div><div class="best-line"><div class="best">'+rule.short+'　'+place+'位 / '+match.players.length+'人　'+(!keep?'未保存':(high?'★ 新記録':'ベスト')+' '+metric(Math.max(best,myscore),rule.goal))+'</div>'+
     (expanded?'<button id="switch-map" aria-pressed="false">マップを見る</button>':'')+'</div>'+
     '<p id="result-info" class="note" role="status"></p><div class="actions">'+
     (canRepeat?'<button class="chunky yellow" id="again">'+(quick?'次のマッチへ':'もう一度遊ぶ')+'</button>':'')+
@@ -978,6 +997,7 @@ function results(match, playerId) {
   $('back').onclick=dismiss;
   if (!canRepeat) $('result-info').textContent='ホストが再戦を選ぶと対戦ルームに戻ります。';
   updateRematch();
+  if(!keep)$('result-info').textContent='試合時間または成績を確認できず、記録を保存しませんでした。';
   if($('again')) $('again').onclick=()=>{
     if(quick){leave();void connect('',true);return;}
     if (room?.closed) { leave();return; }
@@ -1000,6 +1020,7 @@ function results(match, playerId) {
 
 function startBattle() {
   if (gameplay || !gameModule)return;
+  beganRound=performance.now();
   stopSearch();
   clearTimeout(prepareTimer);
   hide();
@@ -1160,6 +1181,10 @@ async function boot() {
     if(gameplay||room||dialog&&dialog!=='gyro'||gyro.sending)return;
     const code=takeMotionCode();
     if(code)gyro.settings(code);
+    else {
+      const next=takeInvite();
+      if(next&&!dialog)online(next);
+    }
   });
   const motionCode=takeMotionCode();
   if(motionCode)gyro.settings(motionCode);
