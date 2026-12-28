@@ -3,3 +3,7 @@
 !public/**
 !local-server.mjs
 !Dockerfile
+!package.json
+!package-lock.json
+!broker.mjs
+!relay-core.mjs

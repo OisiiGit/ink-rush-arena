@@ -209,7 +209,15 @@ test('browser policy authorises the exact local import map and only selected net
   const policy=page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
   const hash=createHash('sha256').update(raw).digest('base64');
   assert(policy.includes("script-src 'self' 'sha256-"+hash+"';"));
-  assert(/connect-src 'self'(?: wss:\/\/[a-z0-9-]+\.onrender\.com)?;/.test(policy));
+  const {relayURL,waitingForRelay}=await import('../public/src/gateway.js');
+  const site={hostname:'oisiigit.github.io',protocol:'https:'};
+  let target='';
+  if(!waitingForRelay(site)){
+    const relay=new URL(relayURL(site));
+    assert.match(relay.href,/^wss:\/\/soda-splash-relay\.[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.workers\.dev\/soda\/v1$/);
+    target=' '+relay.origin;
+  }
+  assert.deepEqual(policy.split(';').map(x=>x.trim()).filter(x=>x.startsWith('connect-src')),["connect-src 'self'"+target]);
   assert(!policy.includes('peerjs.com'));
   assert(policy.includes("object-src 'none'"));
   assert(!policy.includes("'unsafe-eval'"));

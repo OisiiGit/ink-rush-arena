@@ -1,6 +1,8 @@
+import {protocolsFor} from './lanes.js';
+
 // Only a verified deployment is pinned here. Invitations, query strings,
 // local storage and messages from another player cannot select a server.
-const published='';
+const published='wss://soda-splash-relay.soda-splash-play.workers.dev/soda/v1';
 export const pendingRelay='IP保護用の中継サーバーを準備中です。今はボット戦で遊べます。';
 export function relayURL(site=location){
   if(site.hostname.endsWith('.github.io')){
@@ -15,7 +17,9 @@ export function waitingForRelay(site=location){
   return site.hostname.endsWith('.github.io')&&!published;
 }
 
+export const limitReached='今日はオンライン対戦の利用上限に達しました。日本時間の午前9時にリセットされます。';
 const warnings={
+  daily:limitReached,
   missing:'ルームが見つかりません。コードを確認してください。',
   playing:'対戦中です。試合が終わってからお試しください。',
   full:'このルームは満員です。',
@@ -23,14 +27,14 @@ const warnings={
   pair:'PCの接続画面とコードを確認してください。',
   expired:'接続時間を過ぎました。新しいコードでやり直してください。'
 };
-const unavailable='中継サーバーに接続できません。直接接続は行いません。しばらくしてからお試しください。';
+export const unavailable='中継サーバーに接続できません。直接接続は行いません。しばらくしてからお試しください。';
 
 // A failed or cancelled relay is always a closed connection. In particular
 // there is no second transport which could disclose the user's address.
 export function openChannel(request,signal,receive,closed){
   return new Promise((resolve,reject)=>{
     if(signal?.aborted){reject(new Error('接続を中止しました。'));return;}
-    const socket=new WebSocket(relayURL(),'soda-v1');
+    const socket=new WebSocket(relayURL(),protocolsFor(request));
     let ready=false,done=false;
     const timeout=setTimeout(()=>finish(unavailable),70000);
     const cancel=()=>finish('接続を中止しました。',true);

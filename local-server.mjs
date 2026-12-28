@@ -1,4 +1,4 @@
-// Optional LAN server. GitHub Pages uses the browser's WebRTC transport instead.
+// Local preview and optional LAN server. Public games use the isolated relay.
 import { teamSize, seats, MAX_PLAYERS, validSeat } from './public/src/squads.js';
 import { Traffic } from './public/src/wire.js';
 import { modeId } from './public/src/rules.js';
@@ -107,8 +107,7 @@ async function relay(req, res) {
     clients.set(token, member);
     room.push(member);
     if (seat!==0) notify(room[0], {action:'joined',from:seat});
-    const lanHost=host==='0.0.0.0' && ['127.0.0.1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
-      ? localAddresses()[0] : undefined;
+    const lanHost=localLink(req);
     return reply(res, 200, {code, token, seat, lanHost, teamSize:room.size, mode:room.mode});
   }
   const member = clients.get(data?.key);
@@ -161,6 +160,8 @@ const server = createServer(async (req, res) => {
     if (!filename.startsWith(resolve(assets) + sep) || !Object.hasOwn(formats,extname(filename)) || !(await stat(filename)).isFile()) return reply(res, 404, {});
     res.writeHead(200, {
       'Content-Type': formats[extname(filename)] || 'application/octet-stream',
+      ...(withRelay?{'X-Soda-Relay':'1'}:{}),
+      ...(req.method==='HEAD'&&canShareAddress(req)?{'X-Soda-Link':localLink(req)||''}:{}),
       'X-Soda-LAN':'1', 'Cache-Control':'no-cache', 'X-Content-Type-Options':'nosniff'
     });
     if (req.method === 'HEAD') res.end();
@@ -186,15 +187,35 @@ function localAddresses() {
 }
 const host = flag('--host', process.env.HOST || '127.0.0.1');
 const port = Number(flag('--port', process.env.PORT || 4173));
-server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? 'ポートが使用中です。--port 4174 などを指定してください。' : e.message); process.exitCode = 1; });
+const shareLAN=host==='0.0.0.0'&&process.argv.includes('--share-lan');
+function canShareAddress(req){
+  if(!shareLAN||!['127.0.0.1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress))return false;
+  const target=req.headers.host||'';
+  if(!/^(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/i.test(target))return false;
+  if(req.headers.origin&&req.headers.origin!=='http://'+target)return false;
+  const context=req.headers['sec-fetch-site'];
+  return !context||context==='same-origin'||context==='none';
+}
+function localLink(req){
+  return canShareAddress(req)?localAddresses()[0]:undefined;
+}
+server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? 'ポートが使用中です。--port 4174 などを指定してください。' : '起動できませんでした。ホスト名またはポート番号を確認してください。'); process.exitCode = 1; });
+let withRelay=false;
+try{
+  const {attachRelay}=await import('./broker.mjs');
+  attachRelay(server,{allowOrigin:(origin,name)=>!!name&&origin==='http://'+name});
+  withRelay=true;
+}catch(e){
+  // A standalone download can still play offline or through the HTTP LAN room.
+  if(e.code!=='ERR_MODULE_NOT_FOUND'||!e.message.includes("'ws'"))throw e;
+}
 server.listen(port, host, () => {
   const p = server.address().port;
   const local = 'http://127.0.0.1:' + p + '/';
   console.log('SODA SPLASH!  ' + local);
-  if (host === '0.0.0.0') {
-    for (const nic of Object.values(networkInterfaces()).flat()) {
-      if (nic.family === 'IPv4' && !nic.internal) console.log('同じネットワークから  http://' + nic.address + ':' + p + '/');
-    }
+  if(shareLAN){
+    const ip=localAddresses()[0];
+    if(ip)console.log('同じネットワーク専用  http://'+ip+':'+p+'/  外部には共有しないでください。');
   }
   if (process.argv.includes('--open') && process.platform === 'win32') {
     const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler',local], {detached:true,stdio:'ignore',windowsHide:true});

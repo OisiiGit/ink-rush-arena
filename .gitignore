@@ -6,3 +6,17 @@ node_modules/
 *.blend@
 __pycache__/
 .DS_Store
+.wrangler/
+.dev.vars*
+.wrangler.env*
+.npmrc
+.git-credentials
+.wrangler.env*
+*.pfx
+*.p12
+*.pem
+*.key
+*.pcap
+*.log
+*.sqlite*
+*.bak

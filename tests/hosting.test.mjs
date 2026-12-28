@@ -25,6 +25,7 @@ test('the release serves its static assets and never exposes source outside publ
   const res=await fetch(url,{method:'HEAD'});
   assert.equal(res.headers.get('x-soda-lan'),'1');
   assert.equal(res.status,200);
+  assert.equal(res.headers.has('x-soda-link'),false);
   for(const [path,mime] of [['src/main.js','text/javascript'],['assets/mochi.glb','model/gltf-binary'],
     ['assets/breakwater.mp3','audio/mpeg'],['assets/share.jpg','image/jpeg'],['assets/nunito.ttf','font/ttf'],['assets/court-1.webp','image/webp']]) {
     const response=await fetch(url+path,{method:'HEAD'});
@@ -44,6 +45,18 @@ test('the release serves its static assets and never exposes source outside publ
   }
 });
 
+test('sharing network addresses requires an explicit LAN launch',async()=>{
+  const exec=await readFile(new URL('../PLAY.cmd',import.meta.url),'utf8');
+  const lan=await readFile(new URL('../PLAY-LAN.cmd',import.meta.url),'utf8');
+  assert(exec.includes('if /i "%~1"=="lan"'));
+  assert(exec.includes('node local-server.mjs --host 127.0.0.1 --open'));
+  assert(exec.includes('node local-server.mjs --host 0.0.0.0 --share-lan --open'));
+  assert(lan.includes('PLAY.cmd" lan'));
+  const room=await request({action:'match',random:true});
+  try{assert.equal(Object.hasOwn(room,'lanHost'),false);}
+  finally{await request({key:room.token,action:'leave'});}
+});
+
 test('the GLB includes the moving parts of the Blender mascot',async()=>{
   const data=await readFile(new URL('../public/assets/mochi.glb',import.meta.url));
   assert.equal(data.subarray(0,4).toString(),'glTF');
@@ -56,6 +69,7 @@ test('the GLB includes the moving parts of the Blender mascot',async()=>{
 test('four LAN seats, lock while playing, open on rematch and clean close',async()=>{
   const host=await request({action:'open'});
   assert.equal(host.seat,0);
+  assert.equal(Object.hasOwn(host,'lanHost'),false);
   assert.match(host.code,/^[A-HJ-NP-Z2-9]{6}$/);
   const join=()=>request({action:'join',code:host.code});
   const clients=[];

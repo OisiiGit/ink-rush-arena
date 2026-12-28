@@ -8,5 +8,9 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-node local-server.mjs --host 0.0.0.0 --open
+if /i "%~1"=="lan" (
+  node local-server.mjs --host 0.0.0.0 --share-lan --open
+) else (
+  node local-server.mjs --host 127.0.0.1 --open
+)
 if errorlevel 1 pause

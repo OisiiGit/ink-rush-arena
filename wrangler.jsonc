@@ -1,0 +1,32 @@
+{
+  "name": "soda-splash-relay",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  "upload_source_maps": false,
+  "observability": {
+    "enabled": false
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LOBBY",
+        "class_name": "SodaLobby"
+      },
+      {
+        "name": "METER",
+        "class_name": "SodaMeter"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "SodaLobby",
+        "SodaMeter"
+      ]
+    }
+  ]
+}
