@@ -1,5 +1,5 @@
-// Voice is opt-in for the current match. Only the SDP and ICE handshake goes
-// through the game host. Each audio track travels directly to the other listener.
+// Audio is opt-in and relay-only. No player receives peer network candidates.
+import {RATE,SAMPLES,expand,identity,sessionKey,seal,unseal,validSignal,cleanSignal} from './speech.js';
 export const VOICE_MODES = ['off','listen','hold','open'];
 const stop=stream=>stream?.getTracks().forEach(track=>track.stop());
 const live=mode=>mode==='hold'||mode==='open';
@@ -7,20 +7,6 @@ const live=mode=>mode==='hold'||mode==='open';
 export function permitted(list,quick,from,to){
   const a=list.indexOf(from),b=list.indexOf(to);
   return a!==-1&&b!==-1&&a!==b&&(!quick||a%2===b%2);
-}
-
-function validSignal(p){
-  if(!p||!Number.isSafeInteger(p.sid)||p.sid<0||p.sid>0xffffffff||!Number.isInteger(p.to))return false;
-  if(p.op!=='hello'&&p.op!=='bye'&&(!Number.isSafeInteger(p.reply)||p.reply<0||p.reply>0xffffffff))return false;
-  if(['hello','ready','bye'].includes(p.op))return true;
-  if(p.op==='offer'||p.op==='answer'){
-    return typeof p.sdp==='string'&&p.sdp.length<14000&&
-      (p.sdp.match(/^m=/gm)||[]).length===1&&/^m=audio /m.test(p.sdp);
-  }
-  if(p.op==='ice')return typeof p.ice?.candidate==='string'&&p.ice.candidate.length<1600&&
-    Number.isInteger(p.ice.sdpMLineIndex)&&p.ice.sdpMLineIndex===0&&
-    (p.ice.sdpMid==null||typeof p.ice.sdpMid==='string'&&p.ice.sdpMid.length<24);
-  return false;
 }
 
 function micMessage(e){
@@ -46,7 +32,7 @@ export class Voice {
     this.level=.8;
     this.notify=notify;
     this.error='';
-    this.sid=0;
+    this.sid=0;this.epoch=0;this.outgoing=0;
     room.voice=this;
   }
 
@@ -56,30 +42,19 @@ export class Voice {
 
   get others(){return this.seats.filter(seat=>this.allowed(this.seat,seat));}
   get talking(){return !!this.mic?.enabled&&this.mic.readyState==='live';}
-  get connected(){return [...this.links.values()].filter(l=>l.pc.connectionState==='connected').length;}
+  get connected(){return [...this.links.values()].filter(l=>l.ready).length;}
   send(to,op,data={}){
     if(this.closed||!this.allowed(this.seat,to))return;
-    this.room.send({type:'voice',from:this.seat,to,op,sid:this.sid,...data},this.room.host?to:0);
+    this.room.send({type:'voice',from:this.seat,to,op,sid:this.sid,...data},
+      this.room.host||this.room.relayed?to:0);
   }
   relay(packet,transportSeat){
     if(this.closed||!validSignal(packet))return;
     const {room}=this;
-    const from=room.host?transportSeat:packet.from,to=packet.to;
+    const from=room.host||room.relayed?transportSeat:packet.from,to=packet.to;
     if(!this.allowed(from,to))return;
-    if(room.host&&to!==0){
-      // Relay the small allowlisted signalling envelope, never arbitrary fields
-      // or an identity supplied by the remote browser.
-      if(room.members.includes(to)&&room.members.includes(from)){
-        const {op,sid,reply}=packet;
-        const signal={type:'voice',op,sid,to,from};
-        if(reply!==undefined&&op!=='hello'&&op!=='bye')signal.reply=reply;
-        if(op==='answer'||op==='offer')signal.sdp=packet.sdp;
-        if(op==='ice'){
-          const {candidate,sdpMid,sdpMLineIndex}=packet.ice;
-          signal.ice={candidate,sdpMid,sdpMLineIndex};
-        }
-        room.send(signal,to);
-      }
+    if(room.host&&to!==0&&!room.relayed){
+      if(room.members.includes(to)&&room.members.includes(from))room.send(cleanSignal(packet,from),to);
       return;
     }
     if(to!==this.seat||this.mode==='off')return;
@@ -91,105 +66,75 @@ export class Voice {
     if(packet.op==='hello'||packet.op==='ready'){
       if(packet.op==='ready'&&packet.reply!==this.sid)return;
       if(old&&old.sid!==packet.sid)this.disconnect(from);
-      if(packet.op==='hello')this.send(from,'ready',{reply:packet.sid});
-      if(!this.links.has(from))this.open(from,packet.sid);
+      if(!this.links.has(from))void this.open(from,packet.sid,packet.key);
+      if(packet.op==='hello')this.send(from,'ready',{reply:packet.sid,key:this.keys.key});
       return;
     }
-    if(!old||old.sid!==packet.sid||packet.reply!==this.sid)return;
-    // ICE may arrive before setRemoteDescription finishes on slower devices.
-    old.steps=old.steps.then(async()=>{
-      if(old!==this.links.get(from))return;
-      const pc=old.pc;
-      if(packet.op==='ice'){
-        const {candidate,sdpMid,sdpMLineIndex}=packet.ice;
-        const ice={candidate,sdpMid,sdpMLineIndex};
-        if(pc.remoteDescription)await pc.addIceCandidate(ice);
-        else if(old.buffer.length<40)old.buffer.push(ice);
-        return;
-      }
-      if(pc.remoteDescription||(packet.op==='offer')!==(from<this.seat))return;
-      await pc.setRemoteDescription({type:packet.op,sdp:packet.sdp});
-      if(old!==this.links.get(from))return;
-      if(packet.op==='offer'){
-        const radio=pc.getTransceivers()[0];
-        if(!radio||pc.getTransceivers().length!==1)throw new Error('Only one audio track is allowed');
-        radio.direction='sendrecv';
-        old.sender=radio.sender;
-        await old.sender.replaceTrack(this.mic||null);
-        await pc.setLocalDescription(await pc.createAnswer());
-        if(old===this.links.get(from))this.send(from,'answer',{sdp:pc.localDescription.sdp,reply:old.sid});
-      }
-      for(const ice of old.buffer.splice(0))await pc.addIceCandidate(ice);
-    }).catch(()=>this.failed(from,old));
+    if(!old?.ready||old.sid!==packet.sid||packet.reply!==this.sid||this.muted.has(from)||
+       packet.seq<=old.played||old.decoding>=4)return;
+    void this.play(from,old,packet);
   }
 
-  open(to,sid){
-    const config=this.room.rtc?.iceServers?{iceServers:this.room.rtc.iceServers}:{};
-    let pc;
-    try{pc=new RTCPeerConnection(config);}
-    catch{this.error='このブラウザーでは音声接続を開始できません。';this.notify();return;}
-    const link={pc,sid,buffer:[],steps:Promise.resolve(),speaking:false};
-    this.links.set(to,link);
-    const current=()=>this.links.get(to)===link;
-    pc.onicecandidate=e=>{
-      if(e.candidate&&current()){
-        const {candidate,sdpMLineIndex,sdpMid}=e.candidate;
-        this.send(to,'ice',{ice:{candidate,sdpMLineIndex,sdpMid},reply:sid});
-      }
-    };
-    pc.onconnectionstatechange=()=>{
-      if(!current())return;
-      if(pc.connectionState==='failed')this.failed(to,link);
-      else this.notify();
-    };
-    pc.ontrack=event=>{
-      if(!current()||event.track.kind!=='audio'||link.source)return;
-      const ctx=this.audio;
-      link.stream=new MediaStream([event.track]);
-      // Chromium may receive packets without pulling the remote jitter buffer
-      // for a WebAudio-only graph. A silent media sink keeps playout active.
-      // Only the graph below reaches the speakers, including per-seat mutes.
-      link.sink=new Audio();
-      link.sink.muted=true;
-      link.sink.autoplay=true;
-      link.sink.srcObject=link.stream;
-      link.sink.play().catch(()=>{});
-      link.source=ctx.createMediaStreamSource(link.stream);
-      link.gain=ctx.createGain();
-      link.meter=ctx.createAnalyser();link.meter.fftSize=512;
-      link.samples=new Float32Array(512);
-      link.gain.gain.value=this.muted.has(to)?0:1;
-      link.source.connect(link.gain).connect(link.meter).connect(this.output);
+  async open(seat,sid,remote){
+    const link={sid,ready:false,speaking:false,played:0,decoding:0,inFlight:0,next:0};
+    this.links.set(seat,link);
+    try{
+      const key=await sessionKey(this.keys,remote);
+      if(this.links.get(seat)!==link)return;
+      link.key=key;
+      link.gain=this.audio.createGain();
+      link.gain.gain.value=this.muted.has(seat)?0:1;
+      link.gain.connect(this.output);
+      link.ready=true;
       this.notify();
-    };
-    if(this.seat<to){
-      link.steps=link.steps.then(async()=>{
-        if(!current())return;
-        const radio=pc.addTransceiver('audio',{direction:'sendrecv'});
-        link.sender=radio.sender;
-        await link.sender.replaceTrack(this.mic||null);
-        await pc.setLocalDescription(await pc.createOffer());
-        if(current())this.send(to,'offer',{sdp:pc.localDescription.sdp,reply:sid});
-      }).catch(()=>this.failed(to,link));
+    }catch{
+      if(this.links.get(seat)!==link)return;
+      this.disconnect(seat);
+      this.error='通話の接続を確認できません。参加し直してください。';this.notify();
     }
-    this.notify();
   }
-
-  failed(seat,link){
-    if(this.links.get(seat)!==link)return;
-    this.disconnect(seat);
-    this.error='一部の音声を接続できません。オフにしてから参加し直せます。';
-    this.notify();
+  async play(from,link,packet){
+    link.decoding++;
+    try{
+      const bytes=await unseal(link.key,{...packet,from});
+      if(this.links.get(from)!==link||this.muted.has(from)||packet.seq<=link.played)return;
+      link.played=packet.seq;
+      const ctx=this.audio,now=ctx.currentTime;
+      if(ctx.state!=='running'||link.next>now+.23)return;
+      const buffer=ctx.createBuffer(1,SAMPLES,RATE);
+      expand(bytes,buffer.getChannelData(0));
+      const source=ctx.createBufferSource();
+      source.buffer=buffer;source.connect(link.gain);
+      source.onended=()=>source.disconnect();
+      const at=link.next>now?link.next:now+.055;
+      source.start(at);
+      link.next=at+SAMPLES/RATE;
+      link.until=performance.now()+290;
+    }catch{/* Missing, stale or unauthenticated audio is never played. */}
+    finally{link.decoding--;}
+  }
+  capture({bytes,epoch}){
+    if(epoch!==this.epoch||!this.talking||document.hidden||bytes?.length!==SAMPLES)return;
+    const seq=++this.outgoing;
+    for(const [to,link] of this.links){
+      if(!link.ready||link.inFlight>=3)continue;
+      const meta={round:this.room.round,from:this.seat,to,sid:this.sid,reply:link.sid,seq};
+      link.inFlight++;
+      seal(link.key,bytes,meta).then(data=>{
+        if(epoch!==this.epoch||!this.talking||document.hidden||this.links.get(to)!==link)return;
+        this.send(to,'clip',{reply:link.sid,seq,data});
+      }).catch(()=>{}).finally(()=>link.inFlight--);
+    }
+  }
+  enable(value){
+    if(this.mic)this.mic.enabled=!!value&&!document.hidden;
+    this.tap?.port.postMessage({active:this.talking,epoch:++this.epoch});
   }
   disconnect(seat){
     const link=this.links.get(seat);
     if(!link)return;
-    this.links.delete(seat);
-    link.pc.onconnectionstatechange=link.pc.ontrack=link.pc.onicecandidate=null;
-    link.gain?.disconnect();link.source?.disconnect();link.meter?.disconnect();
-    if(link.sink){link.sink.pause();link.sink.srcObject=null;}
-    stop(link.stream);
-    link.pc.close();
+    this.links.delete(seat);link.gain?.disconnect();
+    link.key=null;
   }
   drop(seat){
     this.departed.add(seat);
@@ -208,29 +153,23 @@ export class Voice {
   }
   hold(value){
     if(this.mode!=='hold'||!this.mic)return;
-    this.mic.enabled=!!value&&!document.hidden;
+    this.enable(value);
     this.notify();
   }
   meter(){
     let change=false;
     for(const l of this.links.values()){
-      if(!l.meter)continue;
-      l.meter.getFloatTimeDomainData(l.samples);
-      let sum=0;
-      for(const sample of l.samples)sum+=sample*sample;
-      if(sum/l.samples.length>.00011)l.until=performance.now()+330;
       const speaking=performance.now()<l.until;
       if(speaking!==l.speaking){l.speaking=speaking;change=true;}
     }
     if(change)this.notify();
   }
-
   releaseMic(){
+    this.enable(false);
+    if(this.tap){this.tap.port.onmessage=null;this.tap.disconnect();this.tap=null;}
+    this.source?.disconnect();this.source=null;
     if(this.mic){
-      this.mic.enabled=false;
-      this.mic.onended=null;
-      this.mic.stop();
-      this.mic=null;
+      this.mic.onended=null;this.mic.stop();this.mic=null;
     }
   }
 
@@ -241,8 +180,8 @@ export class Voice {
     const token=++this.generation;
     this.error='';this.pending=false;
     if(mode==='off'){this.disable();this.notify();return;}
-    if(!window.RTCPeerConnection||!window.AudioContext){
-      this.error='音声通話に対応したブラウザーを使ってください。';this.notify();return;
+    if(!window.isSecureContext||!window.crypto?.subtle||!window.AudioContext){
+      this.error='通話にはHTTPSと音声処理に対応したブラウザーが必要です。';this.notify();return;
     }
     const starting=this.mode==='off';
     try{
@@ -254,36 +193,48 @@ export class Voice {
       }
       if(this.audio.state!=='running')await this.audio.resume();
       if(token!==this.generation||this.closed)return;
+      if(!this.keys){
+        const keys=await identity();
+        if(token!==this.generation||this.closed)return;
+        this.keys=keys;
+      }
       if(live(mode)&&!this.mic){
         if(!navigator.mediaDevices?.getUserMedia){
           this.error='マイクにはHTTPSの公開版またはlocalhostを使ってください。';
           this.notify();return;
         }
         this.pending=true;this.notify();
+        if(!this.worklet){
+          await this.audio.audioWorklet.addModule(new URL('./mic.js?v=privacy1',import.meta.url));
+          if(token!==this.generation||this.closed)return;
+          this.worklet=true;
+        }
         const stream=await navigator.mediaDevices.getUserMedia({video:false,
           audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
         if(token!==this.generation||this.closed||document.hidden){stop(stream);return;}
         this.mic=stream.getAudioTracks()[0];
         if(!this.mic){stop(stream);throw new Error('No audio track');}
         this.mic.enabled=false;
+        this.source=this.audio.createMediaStreamSource(stream);
+        this.tap=new AudioWorkletNode(this.audio,'soda-mic',{channelCount:1,channelCountMode:'explicit'});
+        this.tap.port.onmessage=e=>this.capture(e.data);
+        this.source.connect(this.tap);this.tap.connect(this.audio.destination);
         this.mic.onended=()=>{
           this.releaseMic();void this.setMode('listen');
         };
       }
       if(!live(mode))this.releaseMic();
-      if(this.mic)this.mic.enabled=mode==='open'&&!document.hidden;
+      if(this.mic)this.enable(mode==='open');
       this.mode=mode;
       if(starting){
         this.sid=crypto.getRandomValues(new Uint32Array(1))[0];
-        for(const seat of this.others)this.send(seat,'hello');
+        for(const seat of this.others)this.send(seat,'hello',{key:this.keys.key});
         this.poll=setInterval(()=>this.meter(),120);
-      }
-      for(const [seat,link] of this.links){
-        link.sender?.replaceTrack(this.mic||null).catch(()=>this.failed(seat,link));
       }
     }catch(e){
       if(token===this.generation){
         if(starting)this.disable();
+        else if(!live(this.mode))this.releaseMic();
         this.error=micMessage(e);
       }
     }finally{
@@ -296,7 +247,7 @@ export class Voice {
   disable(){
     this.releaseMic();
     if(this.mode!=='off')for(const seat of this.others)this.send(seat,'bye');
-    this.mode='off';
+    this.mode='off';this.keys=null;this.worklet=false;this.outgoing=0;
     clearInterval(this.poll);
     for(const seat of this.links.keys())this.disconnect(seat);
     this.output?.disconnect();this.output=null;

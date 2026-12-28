@@ -190,8 +190,9 @@ test('voice is opt-in and relayed signalling contains no unrecognised payloads',
   const sent=[],room={...lobby(),members:[0,1,2,3],send:(p,to)=>sent.push([p,to])};
   const v=new Voice(room,()=>{});
   assert.equal(v.mode,'off');
-  const signal={type:'voice',op:'hello',sid:7,from:0,to:3,note:'ignored'};
-  v.relay(signal,1);assert.deepEqual(sent,[[{type:'voice',op:'hello',sid:7,from:1,to:3},3]]);
+  const key='A'.repeat(87)+'=';
+  const signal={type:'voice',op:'hello',sid:7,from:0,to:3,key,note:'ignored'};
+  v.relay(signal,1);assert.deepEqual(sent,[[{type:'voice',op:'hello',sid:7,from:1,to:3,key,round:undefined},3]]);
   v.relay({...signal,to:2},1);
   v.relay({...signal,op:'offer',reply:4,sdp:'m=video 0'},1);
   v.relay({...signal,op:'offer',reply:4,sdp:'m=audio 0\nm=audio 1'},1);
@@ -208,7 +209,8 @@ test('browser policy authorises the exact local import map and only selected net
   const policy=page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
   const hash=createHash('sha256').update(raw).digest('base64');
   assert(policy.includes("script-src 'self' 'sha256-"+hash+"';"));
-  assert(policy.includes("connect-src 'self' https://0.peerjs.com wss://0.peerjs.com;"));
+  assert(/connect-src 'self'(?: wss:\/\/[a-z0-9-]+\.onrender\.com)?;/.test(policy));
+  assert(!policy.includes('peerjs.com'));
   assert(policy.includes("object-src 'none'"));
   assert(!policy.includes("'unsafe-eval'"));
   assert(page.includes('name="referrer" content="no-referrer"'));

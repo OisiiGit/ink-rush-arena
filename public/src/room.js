@@ -1,13 +1,11 @@
 import { teamSize, seats, validSeat, SIZES, MAX_PLAYERS } from './squads.js';
 import { modeId } from './rules.js';
 import { Traffic,envelope,allowed } from './wire.js';
+import { openChannel } from './gateway.js';
 export { playerFor } from './squads.js';
 
-const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const prefix = 'soda-pier-v12-';
 const HEARTBEAT = 2800;
-const codeOf = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n => alphabet[n % 32]).join('');
-let localCheck, peerScript;
+let localCheck;
 
 function localServer() {
   if (!localCheck) {
@@ -15,20 +13,6 @@ function localServer() {
       : fetch(location.href, {method:'HEAD'}).then(r => r.headers.get('X-Soda-LAN') === '1').catch(()=>false);
   }
   return localCheck;
-}
-
-export function loadPeer() {
-  if (window.Peer) return Promise.resolve();
-  if (!peerScript) {
-    peerScript = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = new URL('../vendor/peerjs.min.js', import.meta.url);
-      script.onload = resolve;
-      script.onerror = () => { peerScript=null; reject(new Error('通信ライブラリを読み込めませんでした。')); };
-      document.head.appendChild(script);
-    });
-  }
-  return peerScript;
 }
 
 async function lanRequest(data) {
@@ -122,124 +106,36 @@ async function lanConnect(room) {
   void receive();
 }
 
-function errorText(e) {
-  if (e?.type === 'peer-unavailable') return 'ルームが見つかりません。コードと、ホストの入室状況を確認してください。';
-  if (e?.type === 'unavailable-id') return 'コードが重なりました。もう一度作成してください。';
-  if (e?.type === 'webrtc') return '相手と接続できませんでした。別の回線でお試しください。';
-  return '接続サービスに届きませんでした。ネットワークを確認してください。';
-}
-async function webConnect(room,signal) {
-  await loadPeer();
-  if(!window.RTCPeerConnection)throw new Error('オンライン対戦にはWebRTC対応のブラウザーが必要です。');
-  await new Promise((resolve,reject)=>{
-    const options={secure:true,debug:0};
-    const address=prefix+(room.quick?'pool-'+(room.random?'shuffle':room.mode)+'-'+room.size+'-'+room.pool:room.code);
-    const peer=room.host?new window.Peer(address,options):new window.Peer(options);
-    room.rtc=peer.options?.config;
-    const links=new Map();
-    const available=seats(room.capacity).slice(1);
-    let opened=false;
-    const timeout=setTimeout(()=>fail('接続がタイムアウトしました。もう一度お試しください。'),19000);
-    const cancel=()=>fail('マッチングを中止しました。','cancel');
-    signal?.addEventListener('abort',cancel,{once:true});
-    function fail(message,reason){
-      if(room.closed)return;
-      if(opened){room.fail(message);return;}
-      clearTimeout(timeout);
-      room.closed=true;
-      peer.destroy();
-      signal?.removeEventListener('abort',cancel);
-      reject(Object.assign(new Error(message),{reason}));
-    }
-    function ready(){
-      clearTimeout(timeout);
-      opened=true;
-      signal?.removeEventListener('abort',cancel);
-      resolve();
-    }
-    function rejectGuest(link,reason) {
-      const refuse=()=>{
-        try{link.send({type:'reject',reason});}catch{}
-        setTimeout(()=>link.close(),620);
-      };
-      if(link.open)refuse();
-      else link.on('open',refuse);
-      link.on('error',()=>{});
-    }
-    function attach(link) {
-      if(room.closed||link.serialization&&link.serialization!=='json'){link.close();return;}
-      const seat=room.host?available.find(i=>!links.has(i)):0;
-      if(seat===undefined||room.locked){rejectGuest(link,room.locked?'playing':'full');return;}
-      links.set(seat,link);
-      const wait=setTimeout(()=>{if(!link.open){lost();link.close();}},14500);
-      function lost(){
-        clearTimeout(wait);
-        if(links.get(seat)!==link)return;
-        links.delete(seat);
-        if(room.closed)return;
-        if(room.host)room.drop(seat);
-        else if(room.quick&&!opened)fail('相手の待機が終了しました。','peer-unavailable');
-        else fail('ホストがルームを退出しました。');
-      }
-      link.on('close',lost);
-      link.on('error',e=>{if(room.host)lost();else fail(errorText(e));});
-      link.on('data',packet=>{
-        if(room.closed||links.get(seat)!==link)return;
-        if(!room.host&&!opened) {
-          if(packet?.type==='reject'){
-            fail(packet.reason==='playing'?'対戦中です。次の試合までお待ちください。':'このルームは満員です。','busy');return;
-          }
-          if(packet?.type!=='hello'||!SIZES.includes(packet.size)||!packet.seat||!validSeat(packet.seat,packet.size*2))return;
-          if(room.quick&&(packet.size!==room.size||Boolean(packet.random)!==room.random||
-              packet.mode!==modeId(packet.mode)||!room.random&&packet.mode!==room.mode)){fail('ルールが一致しません。','busy');return;}
-          room.size=packet.size;
-          room.mode=modeId(packet.mode);
-          room.seat=packet.seat;
-          ready();
-        }
-        room.accept(packet,seat);
-      });
-      link.on('open',()=>{
-        clearTimeout(wait);
-        if(!room.host||links.get(seat)!==link)return;
-        if(room.locked){links.delete(seat);rejectGuest(link,'playing');return;}
-        link.send({type:'hello',seat,size:room.size,mode:room.mode,random:room.random});
-        room.arrive(seat);
-      });
-    }
-    room.write=(packet,to)=>{
-      for(const [seat,channel] of links) {
-        if(!channel.open||to!==undefined&&to!==seat)continue;
-        if(channel.dataChannel?.bufferedAmount>105000&&['input','frame'].includes(packet.type))continue;
-        try{channel.send(packet);}catch{channel.close();}
-      }
-    };
-    // Releasing the signalling ID leaves established RTC links intact.
-    room.releasePool=()=>{if(room.quick&&room.host&&!peer.disconnected)peer.disconnect();};
-    room.disconnect=seat=>links.get(seat)?.close();
-    room.shutdown=()=>{
-      clearTimeout(timeout);
-      room.write({type:'bye'});
-      setTimeout(()=>peer.destroy(),160);
-    };
-    peer.on('error',e=>{
-      if(room.host&&opened&&['peer-unavailable','webrtc','negotiation-failed'].includes(e.type))return;
-      if(links.size&&opened&&peer.disconnected)return;
-      fail(errorText(e),e.type);
-    });
-    peer.on('connection',link=>{if(room.host)attach(link);else link.close();});
-    peer.on('open',()=>{
-      if(opened)return;
-      if(room.host)ready();
-      else attach(peer.connect(address,{reliable:true,serialization:'json'}));
-    });
-    peer.on('disconnected',()=>{
-      if(room.closed||room.quick&&room.locked)return;
-      if(!room.joined)fail('ルームの接続が切れました。');
-      else if(room.host)setTimeout(()=>{if(!room.closed&&peer.disconnected&&!peer.destroyed)peer.reconnect();},3000);
-    });
-    if(signal?.aborted)cancel();
-  });
+async function webConnect(room,signal){
+  const request={action:room.quick?'match':room.host?'open':'join',code:room.code,
+    teamSize:room.size,mode:room.mode,random:room.random};
+  const {channel,info}=await openChannel(request,signal,packet=>{
+    if(room.closed)return;
+    const {action,from}=packet;
+    if(!validSeat(from,room.capacity))return;
+    if(action==='joined')room.arrive(from);
+    else if(action==='left')room.drop(from);
+    else if(action==='data')room.accept(packet.packet,from);
+  },reason=>room.fail(reason));
+  if(!SIZES.includes(info.teamSize)||!validSeat(info.seat,info.teamSize*2)||
+      info.mode!==modeId(info.mode)||!/^([A-HJ-NP-Z2-9]{6})$/.test(info.code)||
+      (!room.quick&&(room.host!==(info.seat===0)||!room.host&&info.code!==room.code))||
+      (room.quick&&(info.teamSize!==room.size||!room.random&&info.mode!==room.mode))){
+    channel.close();throw new Error('中継サーバーの応答を確認できませんでした。');
+  }
+  room.host=info.seat===0;
+  room.code=info.code;
+  room.seat=info.seat;
+  room.size=info.teamSize;
+  room.mode=info.mode;
+  room.relayed=true;
+  room.write=(packet,to)=>{
+    // Never queue stale frames or speech behind a slow mobile connection.
+    if(channel.buffered>160000&&(['frame','input'].includes(packet.type)||packet.op==='clip'))return;
+    channel.send({action:'data',packet,to});
+  };
+  room.disconnect=seat=>channel.send({action:'drop',seat});
+  room.shutdown=()=>channel.close();
 }
 
 export async function openRoom(code='',size=2,pool=-1,signal,mode=0,random=false) {
@@ -253,7 +149,7 @@ export async function openRoom(code='',size=2,pool=-1,signal,mode=0,random=false
   }
   function onPageHide(){room.close();}
   const room={
-    host,quick:pool>=0,random:pool>=0&&random===true,pool,size:pool>=0&&random===true?MAX_PLAYERS/2:teamSize(size),mode:modeId(mode),code:code||codeOf(),closed:false,locked:false,seat:0,members:[0],
+    host,quick:pool>=0,random:pool>=0&&random===true,pool,size:pool>=0&&random===true?MAX_PLAYERS/2:teamSize(size),mode:modeId(mode),code,closed:false,locked:false,seat:0,members:[0],
     get capacity(){return 2*this.size;},
     get joined(){return !this.host||this.members.length>1;},
     connect(fn){
@@ -277,7 +173,17 @@ export async function openRoom(code='',size=2,pool=-1,signal,mode=0,random=false
       publish({type:'left'},seat);
     },
     accept(packet,from) {
-      if(this.closed||!seen.has(from))return;
+      if(this.closed)return;
+      if(this.relayed&&packet?.type==='voice'){
+        // The relay authenticates the sending socket. Voice data does not
+        // have to pass through a third player's browser.
+        if(!this.locked||packet.round!==this.round||packet.to!==this.seat||
+           from===this.seat||!this.members.includes(from))return;
+        if(!limits.has(from))limits.set(from,new Traffic());
+        if(!limits.get(from).allow('voice',performance.now()))return;
+        this.voice?.relay({...packet,from},from);return;
+      }
+      if(!seen.has(from))return;
       if(!limits.has(from))limits.set(from,new Traffic());
       if(!allowed(this,packet,from,limits.get(from),performance.now()))return;
       seen.set(from,Date.now());
@@ -298,7 +204,6 @@ export async function openRoom(code='',size=2,pool=-1,signal,mode=0,random=false
       if(this.closed||!this.joined&&packet.type!=='again')return;
       if(!this.host&&['start','again','roster','frame','final','drop'].includes(packet.type))return;
       this.write(envelope(this,packet),to);
-      if(this.host&&packet.type==='start')this.releasePool?.();
     },
     fail(reason) {
       if(this.closed)return;
@@ -314,20 +219,9 @@ export async function openRoom(code='',size=2,pool=-1,signal,mode=0,random=false
       this.shutdown?.();
     }
   };
-  if(await localServer()){
-    await lanConnect(room);
-    if(!room.host)seen.set(0,Date.now());
-  }else{
-    if(!host)seen.set(0,Date.now());
-    try{await webConnect(room,signal);}
-    catch(e){
-      if(!room.quick||e.reason!=='unavailable-id'||signal?.aborted)throw e;
-      // The occupied public rendezvous belongs to the first player waiting.
-      room.closed=false;room.host=false;
-      seen.set(0,Date.now());
-      await webConnect(room,signal);
-    }
-  }
+  if(await localServer())await lanConnect(room);
+  else await webConnect(room,signal);
+  if(!room.host)seen.set(0,Date.now());
   if(signal?.aborted){room.close();throw new Error('マッチングを中止しました。');}
   interval=setInterval(()=>{
     for(const [seat,time] of seen) {
@@ -340,14 +234,5 @@ export async function openRoom(code='',size=2,pool=-1,signal,mode=0,random=false
 }
 
 export async function findMatch(size,signal,mode=0,random=false){
-  // Public and private rooms never share an address. Skip a busy pool if
-  // it filled up between the ID claim and our handshake.
-  for(const pool of [0,0,1,2,3,4,5]){
-    if(signal?.aborted)break;
-    try{return await openRoom('',size,pool,signal,mode,random);}
-    catch(e){
-      if(signal?.aborted||!['busy','peer-unavailable'].includes(e.reason))throw e;
-    }
-  }
-  throw new Error('マッチングが混み合っています。もう一度お試しください。');
+  return openRoom('',size,0,signal,mode,random);
 }
