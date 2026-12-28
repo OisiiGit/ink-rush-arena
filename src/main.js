@@ -16,6 +16,7 @@ import { gallery,bindGallery,musicOptions,bindMusic,stopPreview,queueOptions,que
 import { MODES,ruleFor,modeId,sizeLabel,personal,scores,labels,metric,metricLabel,viewTeam,resultUnit,weaponFor,outcome } from './rules.js';
 import { chooseMode,modeOptions,chooserButton,weaponLabel } from './rule-menu.js';
 import { openRoom,findMatch } from './room.js';
+import { waitingForRelay, pendingRelay } from './gateway.js';
 import { SEARCH_LIMIT,JOIN_DELAY,queueSummary,launchAt,searchTime } from './queue.js';
 import { SIZES, MAX_PLAYERS, playerFor, playerName, seats, roundSize } from './squads.js';
 
@@ -409,11 +410,14 @@ function online(code='') {
   $('entry').onsubmit=e=>{e.preventDefault();void connect($('code').value.trim().toUpperCase());};
   $('create').hidden=!!code;
   $('create').onclick=()=>connect();
-  if(code) $('join').focus();
+  if(waitingForRelay()){
+    $('create').disabled=$('join').disabled=true;
+    $('error').textContent=pendingRelay;
+  }else if(code)$('join').focus();
 }
 
 function networkNote(){
-  return '<p class="privacy">本名は避けてね。名前と戦績は相手の端末に残り、接続先にIPアドレスが伝わる場合があります。マイクは初期オフ。<a href="./privacy.html" target="_blank" rel="noreferrer noopener">通信と記録</a></p>';
+  return '<p class="privacy">本名は避けてね。名前と戦績は相手の端末に残ります。対戦は中継経由、マイクは初期オフ。<a href="./privacy.html?v=privacy1" target="_blank" rel="noreferrer noopener">通信と記録</a></p>';
 }
 
 function matchmaking(random=true){
@@ -424,14 +428,15 @@ function matchmaking(random=true){
   show('match','オンライン対戦',nameField(true)+queueOptions(random)+select+(random?'<div class="queue-stats"><div><strong>4〜12人</strong>対戦人数</div><div><strong>2人</strong>開始に必要</div><div><strong>3分</strong>最長待機</div></div>':sizes(true))+
     (random?'':'<div class="match-plan">'+icon('pin')+'<span>'+COURTS[homeStage(settings.mode)]+'</span><span>'+
       weaponLabel(ruleFor(settings.mode),GUNS[settings.gun].name)+'</span></div>')+
-    '<p>'+info+'</p><button id="find" class="chunky yellow">'+icon('globe')+'相手を探す</button>'+
+    '<p>'+(waitingForRelay()?pendingRelay:info)+'</p><button id="find" class="chunky yellow">'+
+      (waitingForRelay()?icon('pad')+'ボット戦で遊ぶ':icon('globe')+'相手を探す')+'</button>'+
     networkNote());
   bindName();
   bindSizes();
   $('random-queue').onclick=()=>matchmaking(true);
   $('fixed-queue').onclick=()=>matchmaking(false);
   if($('match-picker'))$('match-picker').onclick=()=>modes(()=>matchmaking(false));
-  $('find').onclick=()=>connect('',true);
+  $('find').onclick=()=>waitingForRelay()?practiceRound():connect('',true);
 }
 
 function stopSearch(){
@@ -868,7 +873,7 @@ function updateVoice(){
     el.classList.toggle('speaking',!!link?.speaking&&!muted.has(seat));
     el.setAttribute('aria-pressed',String(muted.has(seat)));
     el.disabled=mode==='off';
-    const label=muted.has(seat)?'消音中':link?.pc.connectionState==='connected'?'接続中':'未接続';
+    const label=muted.has(seat)?'消音中':link?.ready?'接続中':'未接続';
     el.textContent=tag(seat)+' · '+label;
     el.setAttribute('aria-label',tag(seat)+(muted.has(seat)?'の消音を解除':'を消音'));
   }
@@ -882,7 +887,7 @@ function voiceMenu(){
   const scope=voice.teamOnly?'味方だけ':'参加者全員';
   show('voice',icon('mic')+'ボイスチャット',
     '<div class="voice-title"><b>'+scope+'</b><span id="voice-count"></span></div>'+
-    '<p class="privacy">この試合だけの通話です。音声は参加した相手に直接届きます。通話を切るには「オフ」を選んでください。</p>'+
+    '<p class="privacy">この試合だけの通話です。音声は暗号化して中継します。通話を切るには「オフ」を選んでください。</p>'+
     '<div class="voice-modes">'+[['off','オフ'],['listen','聞くだけ'],['hold','押して話す'],['open','常に話す']].map(([key,text])=>
     '<button data-voice="'+key+'">'+text+'</button>').join('')+'</div>'+
     '<p id="voice-tip" role="status"></p>'+
