@@ -10,7 +10,10 @@ let localCheck;
 function localServer() {
   if (!localCheck) {
     localCheck = location.hostname.endsWith('.github.io') ? Promise.resolve(false)
-      : fetch(location.href, {method:'HEAD'}).then(r => r.headers.get('X-Soda-LAN') === '1').catch(()=>false);
+      : fetch(location.href, {method:'HEAD'}).then(r=>({
+          http:r.headers.get('X-Soda-LAN')==='1'&&r.headers.get('X-Soda-Relay')!=='1',
+          host:r.headers.get('X-Soda-Link')||''
+        })).catch(()=>false);
   }
   return localCheck;
 }
@@ -58,7 +61,7 @@ async function lanConnect(room) {
         if(!line.startsWith('data: '))continue;
         const {action,from,packet}=JSON.parse(line.slice(6));
         if(action==='joined')room.arrive(from);
-        else if(action==='left')room.drop(from);
+        else if(action==='left')room.drop(from,true);
         else room.accept(packet,from);
         if(room.closed)return;
       }
@@ -106,6 +109,43 @@ async function lanConnect(room) {
   void receive();
 }
 
+// Links on the same simulation tick share their position, projectile and
+// score arrays. Only merge paint deltas and events that are identical too.
+// The relay restores the input acknowledgement for each individual seat.
+function sameFrame(a,b){
+  return a.type===b.type&&a.round===b.round&&a.time===b.time&&a.seq===b.seq&&
+    a.p===b.p&&a.b===b.b&&a.g===b.g&&a.map===b.map&&a.base===b.base&&a.mv===b.mv&&
+    (a.fx===b.fx||a.fx?.length===b.fx?.length&&a.fx?.every((row,i)=>
+       row.length===b.fx[i].length&&row.every((value,j)=>value===b.fx[i][j])));
+}
+export function relayWriter(channel){
+  let groups=[];
+  const pending=new Set();
+  function flush(){
+    const batch=groups;
+    groups=[];pending.clear();
+    for(const {packet,targets} of batch){
+      if(targets.length===1)channel.send({action:'data',packet,to:targets[0][0]});
+      else channel.send({action:'world',packet,targets});
+    }
+  }
+  return (packet,to)=>{
+    // Discard stale updates first. Always deliver match results and control messages.
+    if(channel.buffered>160000&&(['frame','input'].includes(packet.type)||packet.op==='clip'))return;
+    if(packet.type!=='frame'&&packet.type!=='final'){
+      if(groups.length)flush();
+      channel.send({action:'data',packet,to});return;
+    }
+    if(pending.has(to))flush();
+    if(!groups.length)queueMicrotask(flush);
+    pending.add(to);
+    const group=groups.find(item=>sameFrame(item.packet,packet));
+    const pair=[to,packet.ack];
+    if(group)group.targets.push(pair);
+    else groups.push({packet,targets:[pair]});
+  };
+}
+
 async function webConnect(room,signal){
   const request={action:room.quick?'match':room.host?'open':'join',code:room.code,
     teamSize:room.size,mode:room.mode,random:room.random};
@@ -114,7 +154,7 @@ async function webConnect(room,signal){
     const {action,from}=packet;
     if(!validSeat(from,room.capacity))return;
     if(action==='joined')room.arrive(from);
-    else if(action==='left')room.drop(from);
+    else if(action==='left')room.drop(from,true);
     else if(action==='data')room.accept(packet.packet,from);
   },reason=>room.fail(reason));
   if(!SIZES.includes(info.teamSize)||!validSeat(info.seat,info.teamSize*2)||
@@ -129,10 +169,11 @@ async function webConnect(room,signal){
   room.size=info.teamSize;
   room.mode=info.mode;
   room.relayed=true;
-  room.write=(packet,to)=>{
-    // Never queue stale frames or speech behind a slow mobile connection.
-    if(channel.buffered>160000&&(['frame','input'].includes(packet.type)||packet.op==='clip'))return;
-    channel.send({action:'data',packet,to});
+  room.write=relayWriter(channel);
+  room.audio=clips=>{
+    if(room.closed||channel.buffered>160000||!clips.length)return;
+    if(clips.length===1)room.send(clips[0],clips[0].to);
+    else channel.send({action:'audio',clips:clips.map(p=>envelope(room,p))});
   };
   room.disconnect=seat=>channel.send({action:'drop',seat});
   room.shutdown=()=>channel.close();
@@ -163,13 +204,13 @@ export async function openRoom(code='',size=2,pool=-1,signal,mode=0,random=false
       this.members.push(seat);
       publish({type:'joined'},seat);
     },
-    drop(seat){
+    drop(seat,departed=false){
       if(this.closed)return;
       if(!this.host){this.fail('ホストがルームを退出しました。');return;}
       if(!seen.delete(seat))return;
       limits.delete(seat);
       this.members=this.members.filter(i=>i!==seat);
-      this.disconnect?.(seat);
+      if(!departed)this.disconnect?.(seat);
       publish({type:'left'},seat);
     },
     accept(packet,from) {
@@ -219,8 +260,12 @@ export async function openRoom(code='',size=2,pool=-1,signal,mode=0,random=false
       this.shutdown?.();
     }
   };
-  if(await localServer())await lanConnect(room);
-  else await webConnect(room,signal);
+  const local=await localServer();
+  if(local?.http)await lanConnect(room);
+  else {
+    await webConnect(room,signal);
+    if(local?.host)room.lanHost=local.host;
+  }
   if(!room.host)seen.set(0,Date.now());
   if(signal?.aborted){room.close();throw new Error('マッチングを中止しました。');}
   interval=setInterval(()=>{

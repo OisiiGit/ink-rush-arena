@@ -1,4 +1,4 @@
-// Keep transport limits and team assignment identical in LAN, RTC and offline games.
+// Keep transport limits and team assignment identical in LAN, relayed and offline games.
 export const SIZES = Object.freeze([2,4,6]);
 export const MAX_PLAYERS = 2*SIZES.at(-1);
 export const teamSize = value=>SIZES.includes(value)?value:2;

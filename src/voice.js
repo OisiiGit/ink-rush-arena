@@ -116,15 +116,24 @@ export class Voice {
   capture({bytes,epoch}){
     if(epoch!==this.epoch||!this.talking||document.hidden||bytes?.length!==SAMPLES)return;
     const seq=++this.outgoing;
+    const tasks=[];
     for(const [to,link] of this.links){
       if(!link.ready||link.inFlight>=3)continue;
       const meta={round:this.room.round,from:this.seat,to,sid:this.sid,reply:link.sid,seq};
       link.inFlight++;
-      seal(link.key,bytes,meta).then(data=>{
-        if(epoch!==this.epoch||!this.talking||document.hidden||this.links.get(to)!==link)return;
-        this.send(to,'clip',{reply:link.sid,seq,data});
-      }).catch(()=>{}).finally(()=>link.inFlight--);
+      tasks.push(seal(link.key,bytes,meta)
+        .then(data=>({link,clip:{...meta,type:'voice',op:'clip',data}}))
+        .catch(()=>null).finally(()=>link.inFlight--));
     }
+    if(!tasks.length)return;
+    // One upload per microphone sample, still one ciphertext per listener.
+    void Promise.all(tasks).then(results=>{
+      if(epoch!==this.epoch||!this.talking||document.hidden||this.closed)return;
+      const clips=results.filter(entry=>entry&&this.links.get(entry.clip.to)===entry.link&&
+        this.allowed(this.seat,entry.clip.to)).map(entry=>entry.clip);
+      if(this.room.audio)this.room.audio(clips);
+      else for(const clip of clips)this.send(clip.to,'clip',clip);
+    });
   }
   enable(value){
     if(this.mic)this.mic.enabled=!!value&&!document.hidden;

@@ -16,7 +16,7 @@ import { gallery,bindGallery,musicOptions,bindMusic,stopPreview,queueOptions,que
 import { MODES,ruleFor,modeId,sizeLabel,personal,scores,labels,metric,metricLabel,viewTeam,resultUnit,weaponFor,outcome } from './rules.js';
 import { chooseMode,modeOptions,chooserButton,weaponLabel } from './rule-menu.js';
 import { openRoom,findMatch } from './room.js';
-import { waitingForRelay, pendingRelay } from './gateway.js';
+import { waitingForRelay, pendingRelay, limitReached, unavailable } from './gateway.js';
 import { SEARCH_LIMIT,JOIN_DELAY,queueSummary,launchAt,searchTime } from './queue.js';
 import { SIZES, MAX_PLAYERS, playerFor, playerName, seats, roundSize } from './squads.js';
 
@@ -43,7 +43,7 @@ let team=0, hostTeam=0, dialog='', lastFrame=0, session=0, gameModule;
 let runtimeFailure=false;
 let previousHomeTime=0;
 const invite=takeInvite();
-let maskName=read('temporary','0')==='1';
+let maskName=read('temporary','1')!=='0';
 let beganRound=0;
 function read(key, fallback) {
   try { return localStorage.getItem('soda:'+key) ?? fallback; } catch { return fallback; }
@@ -349,6 +349,15 @@ function leave() {
   previousHomeTime=0;
   $('solo').focus({preventScroll:true});
 }
+function relayNotice(text){
+  leave();
+  show('notice',text===limitReached?'本日のオンライン上限':'中継に接続できません',
+    '<p id="explanation" role="status"></p><button class="chunky yellow" id="practice-instead">ボット戦で遊ぶ</button>'+
+    '<div class="actions"><button class="pill" id="ok">ロビーに戻る</button></div>');
+  $('explanation').textContent=text;
+  $('practice-instead').onclick=practiceRound;
+  $('ok').onclick=leave;
+}
 function message(text) {
   show('notice','お知らせ','<p id="explanation"></p><button class="chunky yellow" id="ok">ロビーに戻る</button>');
   $('explanation').textContent=text;
@@ -417,7 +426,7 @@ function online(code='') {
 }
 
 function networkNote(){
-  return '<p class="privacy">本名は避けてね。名前と戦績は相手の端末に残ります。対戦は中継経由、マイクは初期オフ。<a href="./privacy.html?v=privacy1" target="_blank" rel="noreferrer noopener">通信と記録</a></p>';
+  return '<p class="privacy">本名は避けてね。名前と戦績は相手の端末に残ります。対戦は中継経由、マイクは初期オフ。<a href="./privacy.html?v=cloud1" target="_blank" rel="noreferrer noopener">通信と記録</a></p>';
 }
 
 function matchmaking(random=true){
@@ -589,6 +598,9 @@ async function connect(code,quick=false,began=Date.now()) {
     room.connect((packet,from)=>{
       if(room!==opened)return;
       if(packet.type==='error') {
+        if(dialog!=='results'&&(packet.reason===limitReached||packet.reason===unavailable)){
+          relayNotice(packet.reason);return;
+        }
         if(quick&&dialog==='search'){
           leave();void connect('',true,began);return;
         }
@@ -656,6 +668,7 @@ async function connect(code,quick=false,began=Date.now()) {
     if(!opened.host)opened.send({type:'gear',gun:settings.gun,hat:settings.hat,suit:settings.suit,card:identity});
   } catch(e) {
     if(current!==session)return;
+    if(e.message===limitReached||e.message===unavailable){relayNotice(e.message);return;}
     if(quick){leave();message(e.message);return;}
     if(dialog!=='online')return;
     $('error').textContent=e.message;
@@ -810,7 +823,7 @@ async function shareRoom() {
   label.classList.remove('manual-copy');
   label.textContent='';
   if (['127.0.0.1','localhost'].includes(url.hostname)) {
-    label.textContent='同じWi-Fiの相手には、起動画面のLAN用URLとこのコードを送ってください。';
+    label.textContent='このリンクはこのPC専用です。別の端末で遊ぶときは公開版かPLAY-LAN.cmdを使ってください。';
   }
   try {
     if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url.href);

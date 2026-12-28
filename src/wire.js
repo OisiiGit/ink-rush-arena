@@ -1,4 +1,4 @@
-// Both the public RTC channel and the optional LAN relay terminate here.
+// The WebSocket relay and the optional local HTTP transport share these checks.
 // The transport owns the sender's seat. Fields in a packet never reassign it.
 import {validSeat} from './squads.js';
 import {modeId} from './rules.js';
@@ -16,8 +16,8 @@ const limits={
   voice:[120,420],hello:[18,44],start:[1,3],again:[1,3]
 };
 
-// A short burst is normal when a background tab, mobile radio, or ICE
-// collector wakes up. Tokens refill by real time, never by packet count.
+// A short burst is normal when a background tab or mobile radio wakes up.
+// Tokens refill by real time, never by packet count.
 export class Traffic {
   constructor(){this.pools=new Map();}
   allow(kind,now){
